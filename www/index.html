@@ -1,0 +1,2270 @@
+<!DOCTYPE html>
+<html lang="es">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RetroPlay Player - Android</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Roboto (Material Design Android) -->
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- Material Icons -->
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Roboto', 'sans-serif'],
+                    },
+                    colors: {
+                        gpm: {
+                            orange: '#FF5722',
+                            orangeDark: '#E64A19',
+                            orangeLight: '#FFCCBC',
+                            amber: '#FFB300',
+                            bg: '#F2F2F2',
+                            card: '#FFFFFF',
+                            text: '#212121',
+                            subtext: '#757575',
+                            border: '#E0E0E0'
+                        }
+                    },
+                    boxShadow: {
+                        'android-1': '0 1px 3px rgba(0,0,0,0.14), 0 1px 2px rgba(0,0,0,0.22)',
+                        'android-2': '0 3px 6px rgba(0,0,0,0.16), 0 3px 6px rgba(0,0,0,0.23)',
+                        'android-3': '0 10px 20px rgba(0,0,0,0.19), 0 6px 6px rgba(0,0,0,0.23)',
+                        'miniplayer': '0 -2px 8px rgba(0,0,0,0.12)'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Ocultar scrollbars en contenedores horizontales móviles manteniendo desplazamiento táctil */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Scrollbar sutil vertical */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 4px;
+        }
+
+        /* Slider táctil de progreso en pantalla Ahora Sonando */
+        input[type="range"].android-seek {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+            height: 24px;
+        }
+        input[type="range"].android-seek::-webkit-slider-runnable-track {
+            height: 3px;
+            border-radius: 2px;
+        }
+        input[type="range"].android-seek::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #FF5722;
+            margin-top: -5.5px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+            transition: transform 0.15s ease;
+        }
+        input[type="range"].android-seek:active::-webkit-slider-thumb {
+            transform: scale(1.35);
+        }
+
+        /* Sliders verticales del Ecualizador */
+        input[type="range"].eq-band-slider {
+            -webkit-appearance: slider-vertical;
+            writing-mode: bt-lr;
+            width: 28px;
+            height: 120px;
+            accent-color: #FF5722;
+            cursor: pointer;
+        }
+
+        /* Animación de ecualizador en pista activa */
+        @keyframes androidEq {
+            0%, 100% { height: 4px; }
+            50% { height: 15px; }
+        }
+        .eq-dot-1 { animation: androidEq 0.55s infinite ease-in-out; }
+        .eq-dot-2 { animation: androidEq 0.42s infinite ease-in-out 0.15s; }
+        .eq-dot-3 { animation: androidEq 0.65s infinite ease-in-out 0.05s; }
+
+        /* Efecto Ripple táctil Material Design */
+        .mat-ripple {
+            position: relative;
+            overflow: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .mat-ripple:active::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.1);
+            pointer-events: none;
+        }
+        .mat-ripple-light:active::after {
+            background: rgba(255, 255, 255, 0.25);
+        }
+
+        /* Indicador visual al arrastrar archivos de audio sobre el reproductor */
+        .drop-active {
+            outline: 3px dashed #FF5722;
+            outline-offset: -6px;
+        }
+    </style>
+</head>
+<body class="bg-neutral-900 text-gpm-text font-sans h-[100dvh] w-screen overflow-hidden flex items-center justify-center select-none">
+
+    <!-- CONTENEDOR RAÍZ MÓVIL (Pantalla completa en celular, marco de teléfono Android centrado en escritorio) -->
+    <div id="androidDeviceShell" class="relative w-full h-[100dvh] sm:w-[412px] sm:h-[94dvh] sm:max-h-[860px] bg-gpm-bg sm:rounded-[28px] sm:shadow-[0_25px_60px_rgba(0,0,0,0.65)] sm:border-[6px] sm:border-neutral-800 flex flex-col overflow-hidden">
+
+        <!-- Overlay para Drag & Drop de archivos locales -->
+        <div id="dragDropOverlay" class="hidden fixed sm:absolute inset-0 bg-black/75 z-50 flex-col items-center justify-center text-white p-6 text-center pointer-events-none">
+            <span class="material-icons text-6xl text-gpm-orange mb-2">cloud_upload</span>
+            <p class="text-base font-medium">Suelta tus archivos de audio aquí</p>
+            <p class="text-xs text-white/75 mt-1">MP3, WAV, OGG, M4A, FLAC</p>
+        </div>
+
+        <!-- BARRA DE ESTADO ANDROID SIMULADA (Solo visible en marco de escritorio) -->
+        <div class="hidden sm:flex bg-gpm-orangeDark text-white/90 text-[11px] px-4 py-1 justify-between items-center shrink-0">
+            <span class="font-medium">RetroPlay Player</span>
+            <div class="flex items-center gap-1.5">
+                <span class="material-icons text-[13px]">wifi</span>
+                <span class="material-icons text-[13px]">signal_cellular_4_bar</span>
+                <span class="material-icons text-[13px]">battery_full</span>
+                <span id="statusClock" class="font-medium ml-0.5">18:36</span>
+            </div>
+        </div>
+
+        <!-- 1. APP BAR SUPERIOR ANDROID MATERIAL DESIGN (#FF5722) -->
+        <header id="androidAppBar" class="bg-gpm-orange text-white shadow-android-2 z-20 shrink-0">
+            <!-- Fila Principal App Bar -->
+            <div id="appBarMainRow" class="h-14 px-2 flex items-center justify-between">
+                <div class="flex items-center gap-1 min-w-0 flex-1">
+                    <button onclick="toggleNavDrawer(true)" class="w-11 h-11 rounded-full flex items-center justify-center mat-ripple mat-ripple-light shrink-0" aria-label="Menú">
+                        <span class="material-icons">menu</span>
+                    </button>
+                    <h1 id="appBarTitle" class="text-lg font-medium truncate tracking-tight">Escuchar ahora</h1>
+                </div>
+
+                <div class="flex items-center shrink-0">
+                    <!-- Botón Búsqueda Desplegable -->
+                    <button onclick="openMobileSearch()" class="w-11 h-11 rounded-full flex items-center justify-center mat-ripple mat-ripple-light" title="Buscar música">
+                        <span class="material-icons">search</span>
+                    </button>
+
+                    <!-- Botón Subir MP3 / Audio Local (+) -->
+                    <input type="file" id="mobileAudioInput" accept="audio/*" multiple class="hidden">
+                    <button onclick="document.getElementById('mobileAudioInput').click()" class="w-11 h-11 rounded-full flex items-center justify-center mat-ripple mat-ripple-light" title="Subir MP3 o audio local">
+                        <span class="material-icons">add_circle_outline</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Fila de Búsqueda Desplegable (Oculta por defecto) -->
+            <div id="appBarSearchRow" class="hidden h-14 px-2 bg-white text-gpm-text items-center gap-1 shadow-android-1">
+                <button onclick="closeMobileSearch()" class="w-11 h-11 rounded-full flex items-center justify-center text-gray-600 mat-ripple shrink-0">
+                    <span class="material-icons">arrow_back</span>
+                </button>
+                <input 
+                    type="text" 
+                    id="mobileSearchInput" 
+                    placeholder="Buscar canciones, artistas, álbumes..." 
+                    class="flex-1 bg-transparent border-none outline-none text-base text-gray-900 placeholder-gray-400 min-w-0"
+                >
+                <button id="mobileClearSearchBtn" onclick="clearMobileSearch()" class="hidden w-10 h-10 rounded-full flex items-center justify-center text-gray-500 mat-ripple shrink-0">
+                    <span class="material-icons text-xl">close</span>
+                </button>
+            </div>
+
+            <!-- PESTAÑAS HORIZONTALES DESLIZABLES PARA "MI BIBLIOTECA" -->
+            <div id="mobileLibraryTabs" class="hidden bg-gpm-orange text-white overflow-x-auto no-scrollbar border-t border-white/10">
+                <div class="flex min-w-max px-2">
+                    <button data-tab="stations" class="mob-lib-tab px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-[3px] transition">Estaciones</button>
+                    <button data-tab="playlists" class="mob-lib-tab px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-[3px] transition">Listas</button>
+                    <button data-tab="artists" class="mob-lib-tab px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-[3px] transition">Artistas</button>
+                    <button data-tab="albums" class="mob-lib-tab px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-[3px] transition">Álbumes</button>
+                    <button data-tab="songs" class="mob-lib-tab px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-[3px] transition">Canciones</button>
+                    <button data-tab="genres" class="mob-lib-tab px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-[3px] transition">Géneros</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 2. ÁREA DE CONTENIDO SCROLLEABLE (Con padding inferior para el Minirreproductor de 60px) -->
+        <main id="mobileScrollView" class="flex-1 overflow-y-auto overflow-x-hidden pb-20 scroll-smooth">
+            <div id="mobileContentContainer" class="p-3 space-y-5">
+                <!-- Vistas dinámicas -->
+            </div>
+        </main>
+
+        <!-- 3. MINIRREPRODUCTOR INFERIOR FIJO DE 60PX -->
+        <div id="miniPlayerBar" onclick="openNowPlayingScreen()" class="h-[60px] bg-white shadow-miniplayer border-t border-gray-200 fixed sm:absolute bottom-0 inset-x-0 z-30 flex flex-col justify-between cursor-pointer mat-ripple">
+            <!-- Línea de progreso naranja delgada en el borde superior (3px) -->
+            <div class="w-full h-[3px] bg-gray-200 overflow-hidden">
+                <div id="miniProgressLine" class="h-full bg-gpm-orange w-0 transition-all duration-150"></div>
+            </div>
+
+            <div class="flex-1 flex items-center justify-between px-2.5 gap-3 min-w-0">
+                <!-- Carátula cuadrada pequeña a la izquierda -->
+                <div id="miniArtBox" class="w-11 h-11 rounded overflow-hidden shrink-0 shadow-xs"></div>
+
+                <!-- Título y artista en el centro -->
+                <div class="min-w-0 flex-1">
+                    <div id="miniTrackTitle" class="text-sm font-medium text-gray-900 truncate leading-tight">RetroPlay Player</div>
+                    <div id="miniTrackArtist" class="text-xs text-gpm-subtext truncate mt-0.5">Toca una canción para empezar</div>
+                </div>
+
+                <!-- Botón grande de Play/Pausa a la derecha -->
+                <button 
+                    onclick="event.stopPropagation(); togglePlayPause()" 
+                    class="w-12 h-12 rounded-full flex items-center justify-center text-gray-800 hover:bg-gray-100 active:bg-gray-200 transition shrink-0"
+                    aria-label="Reproducir o pausar"
+                >
+                    <span id="miniPlayIcon" class="material-icons text-3xl">play_arrow</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 4. NAVIGATION DRAWER LATERAL DESLIZABLE DESDE LA IZQUIERDA -->
+        <div id="drawerOverlay" onclick="toggleNavDrawer(false)" class="fixed sm:absolute inset-0 bg-black/50 z-40 hidden transition-opacity duration-200"></div>
+
+        <aside id="androidNavDrawer" class="fixed sm:absolute inset-y-0 left-0 w-[285px] max-w-[82%] bg-white z-50 transform -translate-x-full transition-transform duration-250 ease-out flex flex-col shadow-android-3">
+            <!-- Cabecera Naranja Clásica con Avatar, Nombre, Correo y Switch "Solo descargadas" -->
+            <div class="bg-gradient-to-br from-gpm-orange to-gpm-orangeDark text-white p-4 pt-6 relative overflow-hidden shrink-0">
+                <!-- Decoración geométrica Material -->
+                <div class="absolute -right-8 -bottom-8 w-36 h-36 rounded-full bg-white/10 pointer-events-none"></div>
+                <div class="absolute right-8 -top-6 w-20 h-20 rounded-full bg-black/10 pointer-events-none"></div>
+
+                <div class="flex items-center justify-between mb-3 relative z-10">
+                    <!-- Avatar RetroPlay Player -->
+                    <div class="w-14 h-14 rounded-full bg-white text-gpm-orange flex items-center justify-center shadow-android-1">
+                        <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none">
+                            <path d="M5 3.6v16.8c0 .85.94 1.37 1.66.91l13.1-8.4a1.08 1.08 0 000-1.82L6.66 2.69C5.94 2.23 5 2.75 5 3.6z" fill="#FF5722"/>
+                            <circle cx="11.2" cy="12" r="4.2" fill="#FFF"/>
+                            <path d="M11.2 9.1a2.9 2.9 0 00-2.9 2.9v1.9c0 .5.4.9.9.9h.6v-2.3h-.6V12a2 2 0 014 0v.5h-.6v2.3h.6c.5 0 .9-.4.9-.9V12a2.9 2.9 0 00-2.9-2.9z" fill="#FF5722"/>
+                        </svg>
+                    </div>
+                    <span class="text-[10px] font-bold uppercase tracking-wider bg-black/25 px-2 py-0.5 rounded">Android App</span>
+                </div>
+
+                <div class="relative z-10">
+                    <div class="font-medium text-sm">RetroPlay Player</div>
+                    <div class="text-xs text-white/85">Biblioteca y sintetizador local</div>
+                </div>
+            </div>
+
+            <!-- Switch Clásico de "Solo descargadas" -->
+            <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-gray-50 shrink-0">
+                <div class="flex items-center gap-3">
+                    <span class="material-icons text-gray-500 text-xl">offline_pin</span>
+                    <span class="text-sm font-medium text-gray-800">Solo descargadas</span>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="downloadedOnlySwitch" onchange="toggleDownloadedOnly(this.checked)" class="sr-only peer">
+                    <div class="w-9 h-5 bg-gray-300 rounded-full peer peer-checked:bg-gpm-orangeLight after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:border-gray-300 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4 peer-checked:after:bg-gpm-orange peer-checked:after:border-gpm-orange"></div>
+                </label>
+            </div>
+
+            <!-- Lista de Navegación Móvil Exacta -->
+            <div class="flex-1 overflow-y-auto py-1.5">
+                <button data-nav="listen-now" class="drawer-nav-btn w-full flex items-center gap-5 px-5 py-3 text-sm font-medium mat-ripple">
+                    <span class="material-icons text-xl">headset</span>
+                    <span>Escuchar ahora</span>
+                </button>
+                <button data-nav="recent" class="drawer-nav-btn w-full flex items-center gap-5 px-5 py-3 text-sm font-medium mat-ripple">
+                    <span class="material-icons text-xl">history</span>
+                    <span>Actividad reciente</span>
+                </button>
+                <button data-nav="top-charts" class="drawer-nav-btn w-full flex items-center gap-5 px-5 py-3 text-sm font-medium mat-ripple">
+                    <span class="material-icons text-xl">trending_up</span>
+                    <span>Listas de éxitos</span>
+                </button>
+                <button data-nav="library" class="drawer-nav-btn w-full flex items-center gap-5 px-5 py-3 text-sm font-medium mat-ripple">
+                    <span class="material-icons text-xl">library_music</span>
+                    <span>Mi biblioteca</span>
+                </button>
+                <button data-nav="radio" class="drawer-nav-btn w-full flex items-center gap-5 px-5 py-3 text-sm font-medium mat-ripple">
+                    <span class="material-icons text-xl">radio</span>
+                    <span>Emisoras de radio</span>
+                </button>
+
+                <hr class="my-2 border-gray-200">
+
+                <div class="px-5 py-1.5 flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wider text-gpm-subtext">Listas de reproducción</span>
+                    <button onclick="openNewPlaylistModal()" class="text-gpm-orange p-1 rounded-full mat-ripple" title="Nueva lista">
+                        <span class="material-icons text-lg">add</span>
+                    </button>
+                </div>
+
+                <button data-nav="thumbs-up" class="drawer-nav-btn w-full flex items-center justify-between px-5 py-2.5 text-sm font-medium mat-ripple">
+                    <div class="flex items-center gap-5">
+                        <span class="material-icons text-xl">thumb_up</span>
+                        <span>Pulgar arriba</span>
+                    </div>
+                    <span id="drawerLikesCount" class="text-xs text-gray-400">0</span>
+                </button>
+
+                <button data-nav="last-added" class="drawer-nav-btn w-full flex items-center justify-between px-5 py-2.5 text-sm font-medium mat-ripple">
+                    <div class="flex items-center gap-5">
+                        <span class="material-icons text-xl">schedule</span>
+                        <span>Últimas añadidas</span>
+                    </div>
+                    <span id="drawerAddedCount" class="text-xs text-gray-400">0</span>
+                </button>
+
+                <!-- Playlists personalizadas -->
+                <div id="drawerCustomPlaylists"></div>
+
+                <hr class="my-2 border-gray-200">
+
+                <!-- Ecualizador y Subir MP3 -->
+                <button onclick="toggleNavDrawer(false); openEqModal();" class="w-full flex items-center gap-5 px-5 py-3 text-sm font-medium text-gray-700 hover:bg-gray-100 mat-ripple">
+                    <span class="material-icons text-xl text-gray-500">equalizer</span>
+                    <span>Ecualizador</span>
+                </button>
+                <button onclick="toggleNavDrawer(false); document.getElementById('mobileAudioInput').click();" class="w-full flex items-center gap-5 px-5 py-3 text-sm font-medium text-gpm-orange hover:bg-orange-50 mat-ripple">
+                    <span class="material-icons text-xl">cloud_upload</span>
+                    <span>Subir MP3 / Audio local</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- 5. PANTALLA COMPLETA DESLIZABLE "AHORA SONANDO" (NOW PLAYING FULLSCREEN ANDROID) -->
+        <section id="nowPlayingScreen" class="fixed sm:absolute inset-0 bg-white z-40 transform translate-y-full transition-transform duration-300 ease-out flex flex-col">
+            
+            <!-- MITAD SUPERIOR: CARÁTULA CUADRADA GIGANTE (1:1) + BARRA TRANSPARENTE + ESPECTRO SUTIL -->
+            <div class="relative w-full aspect-square max-h-[54%] bg-neutral-900 shrink-0 overflow-hidden">
+                <!-- Carátula Gigante -->
+                <div id="npFullCover" class="w-full h-full"></div>
+
+                <!-- Gradiente superior para legibilidad de botones -->
+                <div class="absolute top-0 inset-x-0 h-20 bg-gradient-to-b from-black/65 to-transparent pointer-events-none"></div>
+
+                <!-- Barra superior transparente sobre la carátula -->
+                <div class="absolute top-0 inset-x-0 h-14 px-2 flex items-center justify-between text-white z-10">
+                    <button onclick="closeNowPlayingScreen()" class="w-11 h-11 rounded-full flex items-center justify-center mat-ripple mat-ripple-light" aria-label="Minimizar">
+                        <span class="material-icons text-2xl">keyboard_arrow_down</span>
+                    </button>
+
+                    <div class="min-w-0 flex-1 text-center px-2">
+                        <div class="text-[10px] uppercase tracking-widest text-white/75">Reproduciendo desde</div>
+                        <div id="npOriginLabel" class="text-xs font-medium truncate">Escuchar ahora</div>
+                    </div>
+
+                    <div class="flex items-center">
+                        <button onclick="openEqModal()" class="w-10 h-10 rounded-full flex items-center justify-center mat-ripple mat-ripple-light" title="Ecualizador">
+                            <span class="material-icons text-xl">equalizer</span>
+                        </button>
+                        <button onclick="toggleQueueSheet(true)" class="w-11 h-11 rounded-full flex items-center justify-center mat-ripple mat-ripple-light" title="Cola de reproducción">
+                            <span class="material-icons text-2xl">queue_music</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Visualizador de espectro sutil superpuesto en la parte inferior de la portada -->
+                <div class="absolute bottom-0 inset-x-0 h-16 bg-gradient-to-t from-black/75 via-black/30 to-transparent flex items-end px-2 pb-1 pointer-events-none">
+                    <canvas id="mobileSpectrumCanvas" class="w-full h-12"></canvas>
+                </div>
+            </div>
+
+            <!-- BARRA DE PROGRESO ARRASTRABLE DEBAJO DE LA CARÁTULA + TIEMPOS -->
+            <div class="px-4 pt-2 pb-1 bg-white shrink-0">
+                <input type="range" id="npSeekSlider" min="0" max="100" value="0" step="0.1" class="android-seek w-full block">
+                <div class="flex justify-between text-[11px] font-mono text-gpm-subtext -mt-1">
+                    <span id="npCurrentTime">0:00</span>
+                    <span id="npTotalTime">0:00</span>
+                </div>
+            </div>
+
+            <!-- PANEL INFERIOR BLANCO: TÍTULO, ARTISTA, THUMBS Y CONTROLES PRINCIPALES -->
+            <div class="flex-1 bg-white px-4 pb-5 flex flex-col justify-around">
+                <!-- Fila Info + Pulgar Abajo (👎) y Pulgar Arriba (👍) a los lados -->
+                <div class="flex items-center justify-between gap-2">
+                    <button id="npBtnThumbDown" onclick="rateCurrentSong('down')" class="w-12 h-12 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 mat-ripple shrink-0" title="No me gusta">
+                        <span class="material-icons text-2xl">thumb_down</span>
+                    </button>
+
+                    <div class="min-w-0 flex-1 text-center">
+                        <h2 id="npSongName" class="text-lg font-medium text-gray-900 truncate">Selecciona una canción</h2>
+                        <p id="npArtistAlbum" class="text-xs text-gpm-subtext truncate mt-0.5">RetroPlay Player</p>
+                    </div>
+
+                    <button id="npBtnThumbUp" onclick="rateCurrentSong('up')" class="w-12 h-12 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 mat-ripple shrink-0" title="Me gusta">
+                        <span class="material-icons text-2xl">thumb_up</span>
+                    </button>
+                </div>
+
+                <!-- Controles Principales Centrados: Aleatorio, Anterior, FAB Naranja Play/Pausa, Siguiente, Repetir -->
+                <div class="flex items-center justify-between max-w-xs mx-auto w-full pt-1">
+                    <button id="npBtnShuffle" onclick="toggleShuffle()" class="w-11 h-11 rounded-full flex items-center justify-center text-gray-500 mat-ripple" title="Aleatorio">
+                        <span class="material-icons text-xl">shuffle</span>
+                    </button>
+
+                    <button onclick="prevTrack()" class="w-12 h-12 rounded-full flex items-center justify-center text-gray-800 mat-ripple" title="Anterior">
+                        <span class="material-icons text-3xl">skip_previous</span>
+                    </button>
+
+                    <!-- Botón Circular Naranja Grande Play/Pausa (FAB) -->
+                    <button onclick="togglePlayPause()" class="w-16 h-16 rounded-full bg-gpm-orange hover:bg-gpm-orangeDark text-white shadow-android-2 flex items-center justify-center transition transform active:scale-95 mat-ripple mat-ripple-light" title="Reproducir / Pausar">
+                        <span id="npPlayFabIcon" class="material-icons text-4xl">play_arrow</span>
+                    </button>
+
+                    <button onclick="nextTrack()" class="w-12 h-12 rounded-full flex items-center justify-center text-gray-800 mat-ripple" title="Siguiente">
+                        <span class="material-icons text-3xl">skip_next</span>
+                    </button>
+
+                    <button id="npBtnRepeat" onclick="cycleRepeat()" class="w-11 h-11 rounded-full flex items-center justify-center text-gray-500 mat-ripple" title="Repetir">
+                        <span id="npRepeatIcon" class="material-icons text-xl">repeat</span>
+                    </button>
+                </div>
+
+                <!-- Acción extra rápida: Añadir a playlist -->
+                <div class="flex justify-center">
+                    <button onclick="openAddToPlaylistModal(state.currentTrackId)" class="text-xs font-medium text-gpm-subtext hover:text-gpm-orange flex items-center gap-1 py-1 px-3 rounded-full mat-ripple">
+                        <span class="material-icons text-base">playlist_add</span>
+                        <span>Añadir a lista de reproducción</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. VISTA DE COLA DE REPRODUCCIÓN (QUEUE SHEET) -->
+        <section id="queueSheet" class="fixed sm:absolute inset-0 bg-white z-50 transform translate-x-full transition-transform duration-250 ease-out flex flex-col">
+            <div class="h-14 bg-gpm-orange text-white px-2 flex items-center justify-between shadow-android-1 shrink-0">
+                <div class="flex items-center gap-2">
+                    <button onclick="toggleQueueSheet(false)" class="w-11 h-11 rounded-full flex items-center justify-center mat-ripple mat-ripple-light">
+                        <span class="material-icons">arrow_back</span>
+                    </button>
+                    <div>
+                        <h3 class="text-base font-medium leading-tight">Cola de reproducción</h3>
+                        <p id="queueSheetSubtitle" class="text-[11px] text-white/80">0 canciones</p>
+                    </div>
+                </div>
+                <button onclick="clearQueueKeepCurrent()" class="text-xs font-bold uppercase px-3 py-1.5 rounded hover:bg-white/15">Limpiar</button>
+            </div>
+
+            <div id="queueSheetList" class="flex-1 overflow-y-auto divide-y divide-gray-100">
+                <!-- Pistas de la cola -->
+            </div>
+        </section>
+
+        <!-- MODAL MÓVIL: ECUALIZADOR GRÁFICO DE 5 BANDAS -->
+        <div id="eqModal" class="fixed sm:absolute inset-0 bg-black/60 z-50 hidden items-end sm:items-center justify-center">
+            <div class="bg-white w-full sm:w-[92%] rounded-t-2xl sm:rounded-xl p-5 shadow-android-3">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="material-icons text-gpm-orange">equalizer</span>
+                        <h3 class="text-base font-medium text-gray-900">Ecualizador 5 bandas</h3>
+                    </div>
+                    <select id="eqPresetSelect" onchange="applyEqPreset(this.value)" class="text-xs border border-gray-300 rounded px-2.5 py-1.5 bg-gray-50 outline-none focus:border-gpm-orange">
+                        <option value="flat">Plano</option>
+                        <option value="bass">Graves</option>
+                        <option value="rock">Rock</option>
+                        <option value="jazz">Jazz</option>
+                        <option value="vocal">Vocal</option>
+                    </select>
+                </div>
+
+                <div class="bg-gray-50 rounded-xl p-4 border border-gray-200 flex justify-between items-center my-3">
+                    <div class="flex flex-col items-center gap-1.5">
+                        <span id="eqBandText0" class="text-[10px] font-mono text-gpm-orange font-bold">0dB</span>
+                        <input type="range" min="-12" max="12" step="1" value="0" data-band="0" class="eq-band-slider">
+                        <span class="text-[11px] text-gray-600">60Hz</span>
+                    </div>
+                    <div class="flex flex-col items-center gap-1.5">
+                        <span id="eqBandText1" class="text-[10px] font-mono text-gpm-orange font-bold">0dB</span>
+                        <input type="range" min="-12" max="12" step="1" value="0" data-band="1" class="eq-band-slider">
+                        <span class="text-[11px] text-gray-600">230Hz</span>
+                    </div>
+                    <div class="flex flex-col items-center gap-1.5">
+                        <span id="eqBandText2" class="text-[10px] font-mono text-gpm-orange font-bold">0dB</span>
+                        <input type="range" min="-12" max="12" step="1" value="0" data-band="2" class="eq-band-slider">
+                        <span class="text-[11px] text-gray-600">910Hz</span>
+                    </div>
+                    <div class="flex flex-col items-center gap-1.5">
+                        <span id="eqBandText3" class="text-[10px] font-mono text-gpm-orange font-bold">0dB</span>
+                        <input type="range" min="-12" max="12" step="1" value="0" data-band="3" class="eq-band-slider">
+                        <span class="text-[11px] text-gray-600">3.6kHz</span>
+                    </div>
+                    <div class="flex flex-col items-center gap-1.5">
+                        <span id="eqBandText4" class="text-[10px] font-mono text-gpm-orange font-bold">0dB</span>
+                        <input type="range" min="-12" max="12" step="1" value="0" data-band="4" class="eq-band-slider">
+                        <span class="text-[11px] text-gray-600">14kHz</span>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3 pt-2">
+                    <button onclick="applyEqPreset('flat')" class="px-3 py-2 text-xs font-bold text-gray-500 uppercase">Reset</button>
+                    <button onclick="closeModal('eqModal')" class="px-5 py-2 bg-gpm-orange text-white text-xs font-bold uppercase rounded shadow-android-1">Aceptar</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL MÓVIL: CREAR LISTA DE REPRODUCCIÓN -->
+        <div id="newPlaylistModal" class="fixed sm:absolute inset-0 bg-black/60 z-50 hidden items-center justify-center p-4">
+            <div class="bg-white rounded-lg shadow-android-3 w-full max-w-xs p-5">
+                <h3 class="text-base font-medium text-gray-900 mb-3">Nueva lista de reproducción</h3>
+                <input type="text" id="newPlaylistTitleInput" placeholder="Nombre de la lista" class="w-full border-b-2 border-gray-300 focus:border-gpm-orange outline-none py-2 text-sm mb-5">
+                <div class="flex justify-end gap-2">
+                    <button onclick="closeModal('newPlaylistModal')" class="px-3 py-1.5 text-xs font-bold text-gray-600 uppercase">Cancelar</button>
+                    <button onclick="confirmNewPlaylist()" class="px-3 py-1.5 text-xs font-bold text-gpm-orange uppercase">Crear</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL MÓVIL: AÑADIR A LISTA DE REPRODUCCIÓN -->
+        <div id="addToPlaylistModal" class="fixed sm:absolute inset-0 bg-black/60 z-50 hidden items-end sm:items-center justify-center">
+            <div class="bg-white w-full sm:w-[90%] rounded-t-2xl sm:rounded-lg shadow-android-3 p-5">
+                <h3 class="text-base font-medium text-gray-900">Añadir a lista</h3>
+                <p id="addToPlSongLabel" class="text-xs text-gpm-subtext truncate mb-3"></p>
+                <div id="addToPlOptions" class="max-h-56 overflow-y-auto divide-y divide-gray-100 mb-3"></div>
+                <div class="flex justify-between items-center pt-2 border-t border-gray-100">
+                    <button onclick="closeModal('addToPlaylistModal'); openNewPlaylistModal();" class="text-xs font-bold text-gpm-orange uppercase flex items-center gap-1">
+                        <span class="material-icons text-base">add</span> Nueva lista
+                    </button>
+                    <button onclick="closeModal('addToPlaylistModal')" class="px-3 py-1.5 text-xs font-bold text-gray-600 uppercase">Cerrar</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- SNACKBAR ANDROID INFERIOR -->
+        <div id="androidSnackbar" class="fixed sm:absolute bottom-[70px] left-3 right-3 bg-neutral-900 text-white px-4 py-3 rounded shadow-android-3 text-xs z-50 transition-all duration-250 opacity-0 pointer-events-none flex items-center justify-between">
+            <span id="snackbarMsg">Mensaje</span>
+        </div>
+
+    </div>
+
+    <!-- AUDIO ELEMENT HTML5 PARA ARCHIVOS LOCALES -->
+    <audio id="localAudioNode" crossorigin="anonymous"></audio>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. MOTOR DE AUDIO REAL HÍBRIDO (WEB AUDIO SYNTH + MP3 LOCAL + EQ 5 BANDAS)
+         * ============================================================================
+         */
+        class AndroidAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.analyser = null;
+                this.masterGain = null;
+                this.eqNodes = [];
+                this.bands = [60, 230, 910, 3600, 14000];
+                this.gains = [0, 0, 0, 0, 0];
+
+                this.htmlAudio = document.getElementById('localAudioNode');
+                this.mediaSource = null;
+
+                this.isPlaying = false;
+                this.currentTrack = null;
+                this.currentTime = 0;
+                this.duration = 0;
+
+                this.synthInterval = null;
+                this.stepIndex = 0;
+                this.lastTick = 0;
+
+                this.htmlAudio.addEventListener('timeupdate', () => {
+                    if (this.currentTrack && this.currentTrack.isLocal) {
+                        this.currentTime = this.htmlAudio.currentTime;
+                        this.duration = this.htmlAudio.duration || this.currentTrack.duration;
+                        updateProgressBars();
+                    }
+                });
+
+                this.htmlAudio.addEventListener('ended', () => {
+                    if (this.currentTrack && this.currentTrack.isLocal) {
+                        handleSongEnd();
+                    }
+                });
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+
+                    // Cadena de Ecualizador Gráfico de 5 bandas
+                    this.eqNodes = this.bands.map((freq, idx) => {
+                        const f = this.ctx.createBiquadFilter();
+                        if (idx === 0) f.type = 'lowshelf';
+                        else if (idx === this.bands.length - 1) f.type = 'highshelf';
+                        else {
+                            f.type = 'peaking';
+                            f.Q.value = 1.4;
+                        }
+                        f.frequency.value = freq;
+                        f.gain.value = this.gains[idx];
+                        return f;
+                    });
+
+                    for (let i = 0; i < this.eqNodes.length - 1; i++) {
+                        this.eqNodes[i].connect(this.eqNodes[i + 1]);
+                    }
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.value = 0.85;
+
+                    this.analyser = this.ctx.createAnalyser();
+                    this.analyser.fftSize = 128;
+                    this.analyser.smoothingTimeConstant = 0.8;
+
+                    this.eqNodes[this.eqNodes.length - 1].connect(this.masterGain);
+                    this.masterGain.connect(this.analyser);
+                    this.analyser.connect(this.ctx.destination);
+
+                    try {
+                        this.mediaSource = this.ctx.createMediaElementSource(this.htmlAudio);
+                        this.mediaSource.connect(this.eqNodes[0]);
+                    } catch (e) {
+                        console.warn('MediaElementSource:', e);
+                    }
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            setEqGain(bandIdx, db) {
+                this.gains[bandIdx] = parseFloat(db);
+                if (this.eqNodes[bandIdx] && this.ctx) {
+                    this.eqNodes[bandIdx].gain.setTargetAtTime(this.gains[bandIdx], this.ctx.currentTime, 0.02);
+                }
+            }
+
+            loadAndPlay(track) {
+                this.init();
+                this.stop();
+                this.currentTrack = track;
+                this.currentTime = 0;
+                this.duration = track.duration;
+                this.stepIndex = 0;
+
+                if (track.isLocal) {
+                    this.htmlAudio.src = track.fileUrl;
+                    this.htmlAudio.play().then(() => {
+                        this.isPlaying = true;
+                        syncPlayIcons();
+                    }).catch(() => {
+                        showSnackbar('Toca Play para iniciar la reproducción');
+                    });
+                } else {
+                    this.isPlaying = true;
+                    this.startSynthLoop();
+                    syncPlayIcons();
+                }
+            }
+
+            play() {
+                if (!this.currentTrack) return;
+                this.init();
+                if (this.currentTrack.isLocal) {
+                    this.htmlAudio.play();
+                } else {
+                    this.startSynthLoop();
+                }
+                this.isPlaying = true;
+                syncPlayIcons();
+            }
+
+            pause() {
+                this.isPlaying = false;
+                if (this.currentTrack && this.currentTrack.isLocal) {
+                    this.htmlAudio.pause();
+                }
+                if (this.synthInterval) {
+                    clearInterval(this.synthInterval);
+                    this.synthInterval = null;
+                }
+                syncPlayIcons();
+            }
+
+            stop() {
+                this.isPlaying = false;
+                this.htmlAudio.pause();
+                this.htmlAudio.currentTime = 0;
+                if (this.synthInterval) {
+                    clearInterval(this.synthInterval);
+                    this.synthInterval = null;
+                }
+            }
+
+            seekPercent(pct) {
+                if (!this.currentTrack) return;
+                const target = (pct / 100) * this.duration;
+                this.currentTime = target;
+                if (this.currentTrack.isLocal && !isNaN(this.htmlAudio.duration)) {
+                    this.htmlAudio.currentTime = target;
+                }
+                updateProgressBars();
+            }
+
+            startSynthLoop() {
+                if (this.synthInterval) clearInterval(this.synthInterval);
+                const cfg = this.currentTrack.synth;
+                const stepMs = (60 / cfg.bpm / 2) * 1000;
+                this.lastTick = performance.now();
+
+                this.synthInterval = setInterval(() => {
+                    if (!this.isPlaying) return;
+                    const now = performance.now();
+                    const dt = (now - this.lastTick) / 1000;
+                    this.lastTick = now;
+                    this.currentTime += dt;
+
+                    if (this.currentTime >= this.duration) {
+                        handleSongEnd();
+                        return;
+                    }
+
+                    updateProgressBars();
+                    this.triggerNoteStep(cfg, this.stepIndex);
+                    this.stepIndex++;
+                }, stepMs);
+            }
+
+            triggerNoteStep(cfg, step) {
+                if (!this.ctx) return;
+                const t = this.ctx.currentTime;
+                const dest = this.eqNodes[0];
+
+                // Melodía principal
+                const noteIdx = cfg.melody[step % cfg.melody.length];
+                if (noteIdx !== null && noteIdx !== undefined) {
+                    const freq = cfg.scale[noteIdx % cfg.scale.length];
+                    const osc = this.ctx.createOscillator();
+                    const filter = this.ctx.createBiquadFilter();
+                    const gain = this.ctx.createGain();
+
+                    osc.type = cfg.wave || 'triangle';
+                    osc.frequency.setValueAtTime(freq, t);
+
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(cfg.cutoff || 1800, t);
+
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.exponentialRampToValueAtTime(0.13, t + 0.025);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(dest);
+
+                    osc.start(t);
+                    osc.stop(t + 0.38);
+                }
+
+                // Acorde polifónico cada 8 pasos
+                if (step % 8 === 0 && cfg.chords) {
+                    const chord = cfg.chords[Math.floor(step / 8) % cfg.chords.length];
+                    chord.forEach(f => {
+                        const pad = this.ctx.createOscillator();
+                        const pGain = this.ctx.createGain();
+                        pad.type = 'sine';
+                        pad.frequency.setValueAtTime(f, t);
+                        pGain.gain.setValueAtTime(0.001, t);
+                        pGain.gain.linearRampToValueAtTime(0.04, t + 0.15);
+                        pGain.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+                        pad.connect(pGain);
+                        pGain.connect(dest);
+                        pad.start(t);
+                        pad.stop(t + 1.3);
+                    });
+                }
+
+                // Línea de bajo cada 4 pasos
+                if (step % 4 === 0) {
+                    const bFreq = cfg.bass[Math.floor(step / 4) % cfg.bass.length];
+                    const bass = this.ctx.createOscillator();
+                    const bGain = this.ctx.createGain();
+                    bass.type = 'sine';
+                    bass.frequency.setValueAtTime(bFreq, t);
+                    bGain.gain.setValueAtTime(0.001, t);
+                    bGain.gain.exponentialRampToValueAtTime(0.20, t + 0.03);
+                    bGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
+                    bass.connect(bGain);
+                    bGain.connect(dest);
+                    bass.start(t);
+                    bass.stop(t + 0.62);
+                }
+
+                // Bombo suave en tiempos fuertes
+                if (step % 4 === 0) {
+                    const kick = this.ctx.createOscillator();
+                    const kGain = this.ctx.createGain();
+                    kick.type = 'sine';
+                    kick.frequency.setValueAtTime(120, t);
+                    kick.frequency.exponentialRampToValueAtTime(36, t + 0.1);
+                    kGain.gain.setValueAtTime(0.20, t);
+                    kGain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+                    kick.connect(kGain);
+                    kGain.connect(dest);
+                    kick.start(t);
+                    kick.stop(t + 0.12);
+                }
+            }
+        }
+
+        const audioEngine = new AndroidAudioEngine();
+
+        /**
+         * ============================================================================
+         * 2. CATÁLOGO PRECARGADO DE 16 CANCIONES EN 6 ÁLBUMES Y 6 GÉNEROS
+         * ============================================================================
+         */
+        const CATALOG_SONGS = [
+            // Álbum 1: Horizonte Neón 84 (Synthwave)
+            { id: 's01', title: 'Autopista de Cromo', artist: 'Vector 84', album: 'Horizonte Neón 84', genre: 'Synthwave', duration: 154, plays: 98, downloaded: true, grad: 'from-orange-500 via-pink-600 to-purple-800', art: 'sun', synth: { bpm: 118, scale: [220, 261.63, 293.66, 329.63, 392, 440, 523.25], bass: [110, 87.31, 98, 82.41], chords: [[220, 261.63, 329.63], [174.61, 220, 261.63]], wave: 'sawtooth', cutoff: 1450, melody: [0, 2, 4, 5, 4, 2, 3, 1] } },
+            { id: 's02', title: 'Medianoche en Miami', artist: 'Vector 84', album: 'Horizonte Neón 84', genre: 'Synthwave', duration: 162, plays: 87, downloaded: true, grad: 'from-fuchsia-600 via-purple-700 to-indigo-900', art: 'sun', synth: { bpm: 114, scale: [196, 233.08, 261.63, 293.66, 349.23, 392], bass: [98, 77.78, 87.31, 98], chords: [[196, 233.08, 293.66]], wave: 'sawtooth', cutoff: 1600, melody: [5, 4, 2, 0, 2, 3, 4, 5] } },
+            { id: 's03', title: 'Destello Láser', artist: 'Vector 84', album: 'Horizonte Neón 84', genre: 'Synthwave', duration: 141, plays: 74, downloaded: false, grad: 'from-rose-500 via-orange-600 to-amber-700', art: 'sun', synth: { bpm: 124, scale: [246.94, 293.66, 329.63, 369.99, 440, 493.88], bass: [123.47, 98, 110, 92.5], chords: [[246.94, 293.66, 369.99]], wave: 'square', cutoff: 1300, melody: [0, 3, 5, 3, 4, 2, 1, 0] } },
+
+            // Álbum 2: Lluvia en Tokio (Lo-Fi Chill)
+            { id: 's04', title: 'Café y Cristal Empañado', artist: 'Kuro Beats', album: 'Lluvia en Tokio', genre: 'Lo-Fi Chill', duration: 130, plays: 115, downloaded: true, grad: 'from-amber-400 via-orange-500 to-rose-600', art: 'waves', synth: { bpm: 84, scale: [261.63, 311.13, 349.23, 392, 466.16, 523.25], bass: [130.81, 116.54, 103.83, 98], chords: [[261.63, 311.13, 392]], wave: 'sine', cutoff: 1100, melody: [0, null, 2, 4, 3, null, 1, 2] } },
+            { id: 's05', title: 'Tren Nocturno a Kioto', artist: 'Kuro Beats', album: 'Lluvia en Tokio', genre: 'Lo-Fi Chill', duration: 124, plays: 94, downloaded: true, grad: 'from-orange-400 via-amber-500 to-yellow-600', art: 'waves', synth: { bpm: 80, scale: [220, 261.63, 329.63, 392, 493.88], bass: [110, 87.31, 130.81, 98], chords: [[220, 261.63, 329.63]], wave: 'triangle', cutoff: 1050, melody: [0, 1, 2, 3, 4, 3, 2, 1] } },
+            { id: 's06', title: 'Domingo sin Prisa', artist: 'Kuro Beats', album: 'Lluvia en Tokio', genre: 'Lo-Fi Chill', duration: 136, plays: 69, downloaded: false, grad: 'from-yellow-500 via-orange-500 to-red-500', art: 'waves', synth: { bpm: 88, scale: [293.66, 349.23, 440, 523.25], bass: [146.83, 116.54, 130.81, 110], chords: [[293.66, 349.23, 440]], wave: 'sine', cutoff: 1200, melody: [0, 2, 3, 4, 2, 1, 0, null] } },
+
+            // Álbum 3: Club Terciopelo (Jazz Nocturno)
+            { id: 's07', title: 'Saxofón de Medianoche', artist: 'Trío Astor', album: 'Club Terciopelo', genre: 'Jazz Nocturno', duration: 178, plays: 92, downloaded: true, grad: 'from-emerald-600 via-teal-700 to-slate-900', art: 'geo', synth: { bpm: 94, scale: [293.66, 329.63, 349.23, 440, 493.88, 523.25], bass: [146.83, 196, 130.81, 164.81], chords: [[293.66, 349.23, 440, 523.25]], wave: 'triangle', cutoff: 1650, melody: [0, 2, 4, 5, 4, 3, 2, 4] } },
+            { id: 's08', title: 'Esquina de San Telmo', artist: 'Trío Astor', album: 'Club Terciopelo', genre: 'Jazz Nocturno', duration: 165, plays: 80, downloaded: false, grad: 'from-teal-600 via-cyan-800 to-gray-900', art: 'geo', synth: { bpm: 90, scale: [261.63, 293.66, 329.63, 392, 440], bass: [130.81, 164.81, 146.83, 196], chords: [[261.63, 329.63, 392]], wave: 'sine', cutoff: 1500, melody: [2, 4, 3, 1, 2, 0, null, 2] } },
+
+            // Álbum 4: Pulso Cuántico (Electrónica)
+            { id: 's09', title: 'Órbita Lunar', artist: 'Daft Circuit', album: 'Pulso Cuántico', genre: 'Electrónica', duration: 168, plays: 106, downloaded: true, grad: 'from-cyan-500 via-blue-600 to-indigo-800', art: 'circles', synth: { bpm: 122, scale: [261.63, 311.13, 349.23, 392, 466.16], bass: [130.81, 130.81, 155.56, 174.61], chords: [[261.63, 311.13, 392]], wave: 'triangle', cutoff: 1700, melody: [0, 2, 4, 2, 3, 4, 2, 1] } },
+            { id: 's10', title: 'Terraza Solar', artist: 'Daft Circuit', album: 'Pulso Cuántico', genre: 'Electrónica', duration: 158, plays: 88, downloaded: true, grad: 'from-sky-400 via-teal-500 to-emerald-700', art: 'circles', synth: { bpm: 120, scale: [220, 261.63, 293.66, 329.63, 392], bass: [110, 130.81, 146.83, 98], chords: [[220, 261.63, 329.63]], wave: 'sine', cutoff: 1850, melody: [4, 2, 0, 2, 3, 4, 3, 2] } },
+            { id: 's11', title: 'Frecuencia Cero', artist: 'Daft Circuit', album: 'Pulso Cuántico', genre: 'Electrónica', duration: 172, plays: 75, downloaded: false, grad: 'from-indigo-600 via-violet-700 to-purple-900', art: 'circles', synth: { bpm: 126, scale: [196, 233.08, 261.63, 311.13, 349.23], bass: [98, 98, 116.54, 130.81], chords: [[196, 233.08, 293.66]], wave: 'sawtooth', cutoff: 1250, melody: [0, 0, 2, 3, 4, 3, 2, 1] } },
+
+            // Álbum 5: Senderos del Sur (Acústica Indie)
+            { id: 's12', title: 'Brisa de Montaña', artist: 'Los Nómadas', album: 'Senderos del Sur', genre: 'Acústica Indie', duration: 150, plays: 91, downloaded: true, grad: 'from-red-500 via-orange-600 to-amber-600', art: 'sun', synth: { bpm: 96, scale: [329.63, 369.99, 415.30, 493.88, 554.37], bass: [164.81, 123.47, 138.59, 110], chords: [[329.63, 415.30, 493.88]], wave: 'triangle', cutoff: 2050, melody: [0, 2, 3, 4, 3, 2, 1, 0] } },
+            { id: 's13', title: 'Fogata y Estrellas', artist: 'Los Nómadas', album: 'Senderos del Sur', genre: 'Acústica Indie', duration: 144, plays: 77, downloaded: false, grad: 'from-orange-600 via-red-600 to-rose-800', art: 'sun', synth: { bpm: 92, scale: [293.66, 329.63, 369.99, 440, 493.88], bass: [146.83, 110, 123.47, 98], chords: [[293.66, 369.99, 440]], wave: 'triangle', cutoff: 1900, melody: [4, 3, 2, 0, 2, 3, 4, 4] } },
+
+            // Álbum 6: Casete Dorado (Pop Retro)
+            { id: 's14', title: 'Verano del 89', artist: 'Estéreo Pop', album: 'Casete Dorado', genre: 'Pop Retro', duration: 160, plays: 102, downloaded: true, grad: 'from-pink-500 via-rose-500 to-orange-500', art: 'geo', synth: { bpm: 116, scale: [261.63, 293.66, 329.63, 392, 440, 523.25], bass: [130.81, 174.61, 196, 130.81], chords: [[261.63, 329.63, 392]], wave: 'triangle', cutoff: 2000, melody: [0, 2, 4, 5, 4, 2, 3, 4] } },
+            { id: 's15', title: 'Luces de Discoteca', artist: 'Estéreo Pop', album: 'Casete Dorado', genre: 'Pop Retro', duration: 155, plays: 85, downloaded: true, grad: 'from-amber-500 via-pink-500 to-purple-600', art: 'geo', synth: { bpm: 120, scale: [293.66, 349.23, 392, 440, 523.25], bass: [146.83, 196, 174.61, 130.81], chords: [[293.66, 349.23, 440]], wave: 'sawtooth', cutoff: 1700, melody: [4, 2, 3, 4, 2, 0, 2, 3] } },
+            { id: 's16', title: 'Radio FM Nostalgia', artist: 'Estéreo Pop', album: 'Casete Dorado', genre: 'Pop Retro', duration: 148, plays: 72, downloaded: false, grad: 'from-violet-500 via-fuchsia-500 to-pink-600', art: 'geo', synth: { bpm: 112, scale: [220, 261.63, 329.63, 392, 440], bass: [110, 146.83, 164.81, 130.81], chords: [[220, 261.63, 329.63]], wave: 'triangle', cutoff: 1850, melody: [0, 1, 2, 4, 3, 2, 1, 0] } }
+        ];
+
+        /**
+         * ============================================================================
+         * 3. ESTADO GLOBAL + PERSISTENCIA EN LOCALSTORAGE
+         * ============================================================================
+         */
+        const STORAGE_KEY = 'retroplay_player_mobile_v1';
+
+        const state = {
+            songs: [...CATALOG_SONGS],
+            likedIds: ['s01', 's04', 's09', 's14'],
+            dislikedIds: [],
+            lastAddedIds: ['s01', 's04', 's09', 's14'],
+            recentIds: ['s01', 's04', 's07', 's09', 's12', 's14'],
+            playlists: [
+                { id: 'pl-1', name: 'Noche Retro & Synth', songIds: ['s01', 's02', 's03', 's14'] },
+                { id: 'pl-2', name: 'Estudio y Relax', songIds: ['s04', 's05', 's07', 's12'] }
+            ],
+
+            // Navegación
+            activeNav: 'listen-now', // 'listen-now', 'recent', 'top-charts', 'library', 'radio', 'thumbs-up', 'last-added', 'playlist', 'detail'
+            libraryTab: 'stations', // 'stations', 'playlists', 'artists', 'albums', 'songs', 'genres'
+            navParam: null,
+            searchQuery: '',
+            downloadedOnly: false,
+
+            // Reproductor
+            queue: [...CATALOG_SONGS],
+            currentTrackId: 's01',
+            contextLabel: 'Escuchar ahora',
+            isShuffle: false,
+            repeatMode: 'all', // 'off', 'all', 'one'
+            isNowPlayingOpen: false,
+            isQueueOpen: false,
+            pendingPlaylistSongId: null
+        };
+
+        function loadSavedState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const data = JSON.parse(raw);
+                if (Array.isArray(data.likedIds)) state.likedIds = data.likedIds;
+                if (Array.isArray(data.dislikedIds)) state.dislikedIds = data.dislikedIds;
+                if (Array.isArray(data.playlists)) state.playlists = data.playlists;
+                if (data.currentTrackId && state.songs.some(s => s.id === data.currentTrackId)) {
+                    state.currentTrackId = data.currentTrackId;
+                }
+            } catch (e) {
+                console.warn('Error cargando localStorage:', e);
+            }
+        }
+
+        function persistState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    likedIds: state.likedIds,
+                    dislikedIds: state.dislikedIds,
+                    playlists: state.playlists,
+                    currentTrackId: state.currentTrackId
+                }));
+            } catch (e) {
+                console.warn('Error guardando localStorage:', e);
+            }
+        }
+
+        function getVisibleSongs() {
+            return state.downloadedOnly ? state.songs.filter(s => s.downloaded) : state.songs;
+        }
+
+        /**
+         * ============================================================================
+         * 4. GENERADOR DE CARÁTULAS SVG ARTÍSTICAS MATERIAL DESIGN
+         * ============================================================================
+         */
+        function renderCoverSvg(song, iconSizeClass = 'text-3xl') {
+            if (!song) {
+                return `
+                    <div class="w-full h-full bg-gradient-to-br from-gpm-orange to-gpm-orangeDark flex items-center justify-center text-white">
+                        <span class="material-icons ${iconSizeClass}">music_note</span>
+                    </div>
+                `;
+            }
+
+            let patternSvg = '';
+            if (song.art === 'sun') {
+                patternSvg = `
+                    <svg class="absolute inset-0 w-full h-full opacity-30 pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <circle cx="50" cy="44" r="26" fill="#FFFFFF"/>
+                        <rect x="0" y="64" width="100" height="4" fill="#000000" opacity="0.25"/>
+                        <rect x="0" y="74" width="100" height="6" fill="#000000" opacity="0.35"/>
+                        <rect x="0" y="86" width="100" height="8" fill="#000000" opacity="0.45"/>
+                    </svg>
+                `;
+            } else if (song.art === 'waves') {
+                patternSvg = `
+                    <svg class="absolute inset-0 w-full h-full opacity-25 pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <path d="M0 58 Q 25 38, 50 58 T 100 58 L 100 100 L 0 100 Z" fill="#FFFFFF"/>
+                        <path d="M0 74 Q 25 54, 50 74 T 100 74 L 100 100 L 0 100 Z" fill="#000000" opacity="0.25"/>
+                    </svg>
+                `;
+            } else if (song.art === 'circles') {
+                patternSvg = `
+                    <svg class="absolute inset-0 w-full h-full opacity-25 pointer-events-none" viewBox="0 0 100 100">
+                        <circle cx="24" cy="24" r="18" stroke="#FFFFFF" stroke-width="4" fill="none"/>
+                        <circle cx="76" cy="76" r="28" fill="#FFFFFF" opacity="0.35"/>
+                    </svg>
+                `;
+            } else {
+                patternSvg = `
+                    <svg class="absolute inset-0 w-full h-full opacity-20 pointer-events-none" viewBox="0 0 100 100">
+                        <polygon points="50,14 86,82 14,82" stroke="#FFFFFF" stroke-width="4" fill="none"/>
+                    </svg>
+                `;
+            }
+
+            const localTag = song.isLocal
+                ? `<span class="absolute top-1.5 left-1.5 bg-black/65 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">MP3</span>`
+                : '';
+
+            return `
+                <div class="w-full h-full bg-gradient-to-br ${song.grad || 'from-orange-500 to-orange-700'} relative flex items-center justify-center overflow-hidden">
+                    ${patternSvg}
+                    ${localTag}
+                    <span class="material-icons ${iconSizeClass} text-white/95 drop-shadow relative z-10">${song.isLocal ? 'audio_file' : 'album'}</span>
+                </div>
+            `;
+        }
+
+        /**
+         * ============================================================================
+         * 5. SUBIDA DE ARCHIVOS LOCALES (MP3, WAV, OGG, M4A, FLAC) + DRAG & DROP
+         * ============================================================================
+         */
+        function ingestAudioFiles(rawFiles) {
+            const files = Array.from(rawFiles || []).filter(f => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac)$/i.test(f.name));
+            if (!files.length) {
+                showSnackbar('Selecciona archivos de audio válidos (MP3, WAV, OGG, M4A, FLAC)');
+                return;
+            }
+
+            const grads = [
+                'from-orange-500 via-red-500 to-pink-600',
+                'from-emerald-500 via-teal-600 to-cyan-700',
+                'from-purple-600 via-indigo-600 to-blue-800'
+            ];
+
+            let firstId = null;
+
+            files.forEach((file, i) => {
+                const url = URL.createObjectURL(file);
+                const clean = file.name.replace(/\.[^/.]+$/, "");
+                let artist = 'Archivo Local';
+                let title = clean;
+
+                if (clean.includes(' - ')) {
+                    const parts = clean.split(' - ');
+                    artist = parts[0].trim();
+                    title = parts.slice(1).join(' - ').trim();
+                }
+
+                const id = 'loc-' + Date.now() + '-' + i;
+                if (!firstId) firstId = id;
+
+                const newSong = {
+                    id,
+                    title,
+                    artist,
+                    album: 'Música Subida',
+                    genre: 'Local',
+                    duration: 180,
+                    plays: 1,
+                    downloaded: true,
+                    isLocal: true,
+                    fileUrl: url,
+                    grad: grads[i % grads.length],
+                    art: 'waves'
+                };
+
+                const temp = new Audio(url);
+                temp.addEventListener('loadedmetadata', () => {
+                    if (!isNaN(temp.duration) && temp.duration > 0) {
+                        newSong.duration = Math.floor(temp.duration);
+                        if (state.currentTrackId === id) {
+                            audioEngine.duration = newSong.duration;
+                            updateProgressBars();
+                        }
+                        renderCurrentView();
+                    }
+                });
+
+                state.songs.unshift(newSong);
+                state.lastAddedIds.unshift(id);
+            });
+
+            updateDrawerBadges();
+            showSnackbar(`${files.length} ${files.length === 1 ? 'canción subida' : 'canciones subidas'}`);
+
+            if (firstId) {
+                playSong(firstId, state.songs, 'Últimas añadidas');
+                navigateTo('last-added');
+            }
+        }
+
+        document.getElementById('mobileAudioInput').addEventListener('change', function(e) {
+            ingestAudioFiles(e.target.files);
+            e.target.value = '';
+        });
+
+        // Soporte Drag & Drop sobre el contenedor del reproductor
+        const deviceShell = document.getElementById('androidDeviceShell');
+        const dragOverlay = document.getElementById('dragDropOverlay');
+        let dragCounter = 0;
+
+        deviceShell.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            dragCounter++;
+            deviceShell.classList.add('drop-active');
+            dragOverlay.classList.remove('hidden');
+            dragOverlay.classList.add('flex');
+        });
+
+        deviceShell.addEventListener('dragover', (e) => {
+            e.preventDefault();
+        });
+
+        deviceShell.addEventListener('dragleave', () => {
+            dragCounter = Math.max(0, dragCounter - 1);
+            if (dragCounter === 0) {
+                deviceShell.classList.remove('drop-active');
+                dragOverlay.classList.add('hidden');
+                dragOverlay.classList.remove('flex');
+            }
+        });
+
+        deviceShell.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dragCounter = 0;
+            deviceShell.classList.remove('drop-active');
+            dragOverlay.classList.add('hidden');
+            dragOverlay.classList.remove('flex');
+            if (e.dataTransfer && e.dataTransfer.files) {
+                ingestAudioFiles(e.dataTransfer.files);
+            }
+        });
+
+        /**
+         * ============================================================================
+         * 6. CONTROL DE REPRODUCCIÓN, COLA Y VALORACIONES
+         * ============================================================================
+         */
+        function getCurrentSong() {
+            return state.songs.find(s => s.id === state.currentTrackId) || state.songs[0];
+        }
+
+        function playSong(songId, customQueue = null, originLabel = null) {
+            const song = state.songs.find(s => s.id === songId);
+            if (!song) return;
+
+            if (Array.isArray(customQueue) && customQueue.length > 0) {
+                state.queue = [...customQueue];
+            }
+            if (originLabel) {
+                state.contextLabel = originLabel;
+            }
+
+            state.currentTrackId = song.id;
+            song.plays = (song.plays || 0) + 1;
+
+            // Registrar en actividad reciente
+            state.recentIds = [song.id, ...state.recentIds.filter(id => id !== song.id)].slice(0, 15);
+
+            persistState();
+            audioEngine.loadAndPlay(song);
+            syncPlayerViews();
+            renderQueueSheet();
+            renderCurrentView();
+        }
+
+        function togglePlayPause() {
+            if (!audioEngine.currentTrack) {
+                playSong(state.currentTrackId, state.queue, state.contextLabel);
+                return;
+            }
+            if (audioEngine.isPlaying) {
+                audioEngine.pause();
+            } else {
+                audioEngine.play();
+            }
+            renderCurrentView();
+        }
+
+        function nextTrack() {
+            if (state.queue.length === 0) return;
+            if (state.isShuffle) {
+                const others = state.queue.filter(s => s.id !== state.currentTrackId);
+                const pick = others.length > 0 ? others[Math.floor(Math.random() * others.length)] : state.queue[0];
+                playSong(pick.id);
+                return;
+            }
+            const idx = state.queue.findIndex(s => s.id === state.currentTrackId);
+            const nextIdx = (idx + 1) % state.queue.length;
+            playSong(state.queue[nextIdx].id);
+        }
+
+        function prevTrack() {
+            if (audioEngine.currentTime > 3) {
+                audioEngine.seekPercent(0);
+                return;
+            }
+            if (state.queue.length === 0) return;
+            const idx = state.queue.findIndex(s => s.id === state.currentTrackId);
+            const prevIdx = (idx - 1 + state.queue.length) % state.queue.length;
+            playSong(state.queue[prevIdx].id);
+        }
+
+        function handleSongEnd() {
+            if (state.repeatMode === 'one') {
+                audioEngine.seekPercent(0);
+                audioEngine.play();
+            } else if (state.repeatMode === 'all') {
+                nextTrack();
+            } else {
+                const idx = state.queue.findIndex(s => s.id === state.currentTrackId);
+                if (idx < state.queue.length - 1) {
+                    nextTrack();
+                } else {
+                    audioEngine.pause();
+                    audioEngine.seekPercent(0);
+                }
+            }
+        }
+
+        function toggleShuffle() {
+            state.isShuffle = !state.isShuffle;
+            const btn = document.getElementById('npBtnShuffle');
+            btn.classList.toggle('text-gpm-orange', state.isShuffle);
+            btn.classList.toggle('text-gray-500', !state.isShuffle);
+            showSnackbar(state.isShuffle ? 'Aleatorio activado' : 'Aleatorio desactivado');
+        }
+
+        function cycleRepeat() {
+            const modes = ['off', 'all', 'one'];
+            state.repeatMode = modes[(modes.indexOf(state.repeatMode) + 1) % modes.length];
+            const btn = document.getElementById('npBtnRepeat');
+            const icon = document.getElementById('npRepeatIcon');
+
+            if (state.repeatMode === 'off') {
+                btn.className = 'w-11 h-11 rounded-full flex items-center justify-center text-gray-500 mat-ripple';
+                icon.textContent = 'repeat';
+                showSnackbar('Repetición desactivada');
+            } else if (state.repeatMode === 'all') {
+                btn.className = 'w-11 h-11 rounded-full flex items-center justify-center text-gpm-orange mat-ripple';
+                icon.textContent = 'repeat';
+                showSnackbar('Repetir lista');
+            } else {
+                btn.className = 'w-11 h-11 rounded-full flex items-center justify-center text-gpm-orange mat-ripple';
+                icon.textContent = 'repeat_one';
+                showSnackbar('Repetir canción');
+            }
+        }
+
+        function rateCurrentSong(dir) {
+            toggleLikeDislike(state.currentTrackId, dir, true);
+        }
+
+        function toggleLikeDislike(songId, dir, autoSkipOnDown = false) {
+            if (dir === 'up') {
+                state.dislikedIds = state.dislikedIds.filter(id => id !== songId);
+                if (state.likedIds.includes(songId)) {
+                    state.likedIds = state.likedIds.filter(id => id !== songId);
+                    showSnackbar('Quitada de Pulgar arriba');
+                } else {
+                    state.likedIds.unshift(songId);
+                    showSnackbar('Guardada en Pulgar arriba');
+                }
+            } else {
+                state.likedIds = state.likedIds.filter(id => id !== songId);
+                if (!state.dislikedIds.includes(songId)) {
+                    state.dislikedIds.push(songId);
+                }
+                showSnackbar('Marcada con Pulgar abajo');
+                if (autoSkipOnDown && songId === state.currentTrackId) {
+                    nextTrack();
+                }
+            }
+            persistState();
+            updateDrawerBadges();
+            syncPlayerViews();
+            renderCurrentView();
+        }
+
+        /**
+         * ============================================================================
+         * 7. SINCRONIZACIÓN UI DEL MINIRREPRODUCTOR, NOW PLAYING Y ESPECTRO
+         * ============================================================================
+         */
+        function formatTime(sec) {
+            if (isNaN(sec) || sec < 0) return '0:00';
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${m}:${s < 10 ? '0' : ''}${s}`;
+        }
+
+        function syncPlayIcons() {
+            const iconName = audioEngine.isPlaying ? 'pause' : 'play_arrow';
+            document.getElementById('miniPlayIcon').textContent = iconName;
+            document.getElementById('npPlayFabIcon').textContent = iconName;
+        }
+
+        function updateProgressBars() {
+            const pct = audioEngine.duration > 0 ? (audioEngine.currentTime / audioEngine.duration) * 100 : 0;
+            
+            // Línea delgada superior del minirreproductor
+            document.getElementById('miniProgressLine').style.width = `${pct}%`;
+
+            // Slider de pantalla Ahora Sonando
+            const seekSlider = document.getElementById('npSeekSlider');
+            seekSlider.value = pct;
+            seekSlider.style.background = `linear-gradient(to right, #FF5722 ${pct}%, #E0E0E0 ${pct}%)`;
+
+            document.getElementById('npCurrentTime').textContent = formatTime(audioEngine.currentTime);
+            document.getElementById('npTotalTime').textContent = formatTime(audioEngine.duration);
+        }
+
+        function syncPlayerViews() {
+            const song = getCurrentSong();
+            if (!song) return;
+
+            // Minirreproductor
+            document.getElementById('miniArtBox').innerHTML = renderCoverSvg(song, 'text-xl');
+            document.getElementById('miniTrackTitle').textContent = song.title;
+            document.getElementById('miniTrackArtist').textContent = `${song.artist} • ${song.album}`;
+
+            // Pantalla Ahora Sonando
+            document.getElementById('npOriginLabel').textContent = state.contextLabel;
+            document.getElementById('npFullCover').innerHTML = renderCoverSvg(song, 'text-7xl');
+            document.getElementById('npSongName').textContent = song.title;
+            document.getElementById('npArtistAlbum').textContent = `${song.artist} — ${song.album}`;
+            document.getElementById('npTotalTime').textContent = formatTime(song.duration);
+
+            const liked = state.likedIds.includes(song.id);
+            const disliked = state.dislikedIds.includes(song.id);
+
+            const upBtn = document.getElementById('npBtnThumbUp');
+            const downBtn = document.getElementById('npBtnThumbDown');
+            upBtn.classList.toggle('text-gpm-orange', liked);
+            upBtn.classList.toggle('text-gray-500', !liked);
+            downBtn.classList.toggle('text-gpm-orange', disliked);
+            downBtn.classList.toggle('text-gray-500', !disliked);
+        }
+
+        document.getElementById('npSeekSlider').addEventListener('input', (e) => {
+            audioEngine.seekPercent(e.target.value);
+        });
+
+        // Visualizador de espectro sutil sobre la parte inferior de la portada 1:1
+        function startMobileVisualizer() {
+            const canvas = document.getElementById('mobileSpectrumCanvas');
+            const ctx = canvas.getContext('2d');
+
+            function resize() {
+                const rect = canvas.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    canvas.width = rect.width * window.devicePixelRatio;
+                    canvas.height = rect.height * window.devicePixelRatio;
+                }
+            }
+            window.addEventListener('resize', resize);
+
+            function draw() {
+                requestAnimationFrame(draw);
+                if (!state.isNowPlayingOpen) return;
+
+                if (canvas.width === 0) resize();
+                const w = canvas.width;
+                const h = canvas.height;
+                ctx.clearRect(0, 0, w, h);
+
+                const barCount = 36;
+                const gap = 3;
+                const barW = (w - gap * (barCount - 1)) / barCount;
+
+                let data = null;
+                if (audioEngine.analyser && audioEngine.isPlaying) {
+                    data = new Uint8Array(audioEngine.analyser.frequencyBinCount);
+                    audioEngine.analyser.getByteFrequencyData(data);
+                }
+
+                for (let i = 0; i < barCount; i++) {
+                    let val = 3;
+                    if (data) {
+                        const bin = Math.floor((i / barCount) * (data.length * 0.7));
+                        val = Math.max(3, (data[bin] / 255) * h * 0.9);
+                    }
+                    const x = i * (barW + gap);
+                    const y = h - val;
+
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                    ctx.beginPath();
+                    ctx.roundRect(x, y, barW, val, [2, 2, 0, 0]);
+                    ctx.fill();
+                }
+            }
+            draw();
+        }
+
+        /**
+         * ============================================================================
+         * 8. NAVEGACIÓN MÓVIL ANDROID Y RENDERIZADO DE VISTAS
+         * ============================================================================
+         */
+        const NAV_TITLES = {
+            'listen-now': 'Escuchar ahora',
+            'recent': 'Actividad reciente',
+            'top-charts': 'Listas de éxitos',
+            'library': 'Mi biblioteca',
+            'radio': 'Emisoras de radio',
+            'thumbs-up': 'Pulgar arriba',
+            'last-added': 'Últimas añadidas'
+        };
+
+        function navigateTo(navKey, param = null, tab = null) {
+            state.activeNav = navKey;
+            state.navParam = param;
+            if (tab) state.libraryTab = tab;
+
+            // Título dinámico en App Bar
+            let headerText = NAV_TITLES[navKey] || 'RetroPlay Player';
+            if (navKey === 'playlist') {
+                const pl = state.playlists.find(p => p.id === param);
+                if (pl) headerText = pl.name;
+            } else if (navKey === 'detail' && param) {
+                headerText = param.value;
+            }
+            document.getElementById('appBarTitle').textContent = headerText;
+
+            // Resaltar ítem activo en Drawer
+            document.querySelectorAll('.drawer-nav-btn').forEach(btn => {
+                const isCurr = btn.dataset.nav === navKey;
+                btn.classList.toggle('text-gpm-orange', isCurr);
+                btn.classList.toggle('bg-orange-50', isCurr);
+                btn.classList.toggle('text-gray-800', !isCurr);
+                const ic = btn.querySelector('.material-icons');
+                if (ic) {
+                    ic.classList.toggle('text-gpm-orange', isCurr);
+                    ic.classList.toggle('text-gray-500', !isCurr);
+                }
+            });
+
+            renderDrawerPlaylists();
+
+            // Mostrar/Ocultar Tabs de "Mi biblioteca"
+            const tabsBar = document.getElementById('mobileLibraryTabs');
+            if (navKey === 'library') {
+                tabsBar.classList.remove('hidden');
+                document.querySelectorAll('.mob-lib-tab').forEach(t => {
+                    const active = t.dataset.tab === state.libraryTab;
+                    t.classList.toggle('border-white', active);
+                    t.classList.toggle('text-white', active);
+                    t.classList.toggle('border-transparent', !active);
+                    t.classList.toggle('text-white/75', !active);
+                });
+            } else {
+                tabsBar.classList.add('hidden');
+            }
+
+            toggleNavDrawer(false);
+            document.getElementById('mobileScrollView').scrollTop = 0;
+            renderCurrentView();
+        }
+
+        document.querySelectorAll('.drawer-nav-btn').forEach(b => {
+            b.addEventListener('click', () => navigateTo(b.dataset.nav));
+        });
+
+        document.querySelectorAll('.mob-lib-tab').forEach(t => {
+            t.addEventListener('click', () => navigateTo('library', null, t.dataset.tab));
+        });
+
+        // Búsqueda desplegable móvil
+        function openMobileSearch() {
+            document.getElementById('appBarMainRow').classList.add('hidden');
+            const sRow = document.getElementById('appBarSearchRow');
+            sRow.classList.remove('hidden');
+            sRow.classList.add('flex');
+            document.getElementById('mobileSearchInput').focus();
+        }
+
+        function closeMobileSearch() {
+            clearMobileSearch();
+            document.getElementById('appBarSearchRow').classList.add('hidden');
+            document.getElementById('appBarSearchRow').classList.remove('flex');
+            document.getElementById('appBarMainRow').classList.remove('hidden');
+        }
+
+        function clearMobileSearch() {
+            const inp = document.getElementById('mobileSearchInput');
+            inp.value = '';
+            state.searchQuery = '';
+            document.getElementById('mobileClearSearchBtn').classList.add('hidden');
+            renderCurrentView();
+        }
+
+        document.getElementById('mobileSearchInput').addEventListener('input', (e) => {
+            state.searchQuery = e.target.value.trim().toLowerCase();
+            document.getElementById('mobileClearSearchBtn').classList.toggle('hidden', !state.searchQuery);
+            renderCurrentView();
+        });
+
+        function toggleDownloadedOnly(checked) {
+            state.downloadedOnly = checked;
+            showSnackbar(checked ? 'Mostrando solo música descargada' : 'Mostrando toda la biblioteca');
+            renderCurrentView();
+        }
+
+        function renderCurrentView() {
+            const box = document.getElementById('mobileContentContainer');
+            const songsPool = getVisibleSongs();
+
+            if (state.searchQuery) {
+                renderMobileSearchResults(box, songsPool);
+                return;
+            }
+
+            switch (state.activeNav) {
+                case 'listen-now':
+                    renderMobileListenNow(box, songsPool);
+                    break;
+                case 'recent':
+                    const recents = state.recentIds.map(id => songsPool.find(s => s.id === id)).filter(Boolean);
+                    renderMobilePlaylistHeaderAndList(box, 'Actividad reciente', 'Reproducidas recientemente', recents, 'history');
+                    break;
+                case 'top-charts':
+                    const top = [...songsPool].sort((a, b) => (b.plays || 0) - (a.plays || 0));
+                    renderMobileTopCharts(box, top);
+                    break;
+                case 'library':
+                    renderMobileLibrary(box, songsPool);
+                    break;
+                case 'radio':
+                    renderMobileRadioStations(box);
+                    break;
+                case 'thumbs-up':
+                    const liked = songsPool.filter(s => state.likedIds.includes(s.id));
+                    renderMobilePlaylistHeaderAndList(box, 'Pulgar arriba', 'Canciones que te gustan', liked, 'thumb_up');
+                    break;
+                case 'last-added':
+                    const added = state.lastAddedIds.map(id => songsPool.find(s => s.id === id)).filter(Boolean);
+                    renderMobilePlaylistHeaderAndList(box, 'Últimas añadidas', 'Añadidas recientemente a tu dispositivo', added, 'schedule');
+                    break;
+                case 'playlist':
+                    renderMobileCustomPlaylist(box, state.navParam, songsPool);
+                    break;
+                case 'detail':
+                    renderMobileCollectionDetail(box, state.navParam, songsPool);
+                    break;
+            }
+        }
+
+        /**
+         * VISTA 1: ESCUCHAR AHORA (DISEÑO VERTICAL MÓVIL ANDROID)
+         */
+        function renderMobileListenNow(container, songsPool) {
+            const albums = extractAlbums(songsPool);
+            const quickSongs = songsPool.slice(0, 5);
+
+            container.innerHTML = `
+                <!-- Tarjeta Destacada Superior: Me siento con suerte -->
+                <div class="bg-white rounded-md shadow-android-1 overflow-hidden relative">
+                    <div class="h-36 relative">
+                        ${renderCoverSvg(songsPool[0] || state.songs[0], 'text-5xl')}
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent"></div>
+                        <div class="absolute bottom-3 left-3.5 right-16 text-white">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-gpm-amber block">Mezcla del momento</span>
+                            <h2 class="text-lg font-medium leading-tight">Me siento con suerte</h2>
+                            <p class="text-[11px] text-white/80 truncate">Radio personalizada según tus gustos</p>
+                        </div>
+                        <!-- Botón Play FAB Naranja -->
+                        <button onclick="playLuckyRadio()" class="w-12 h-12 rounded-full bg-gpm-orange hover:bg-gpm-orangeDark text-white shadow-android-2 flex items-center justify-center absolute -bottom-5 right-3.5 z-10 mat-ripple mat-ripple-light" title="Iniciar mezcla">
+                            <span class="material-icons text-2xl">play_arrow</span>
+                        </button>
+                    </div>
+                    <div class="px-3.5 py-2.5 bg-white flex items-center justify-between text-xs text-gpm-subtext">
+                        <span>Incluye Synthwave, Lo-Fi y MP3 locales</span>
+                    </div>
+                </div>
+
+                <!-- Cuadrícula Móvil de 2 Columnas: Álbumes Recomendados -->
+                <div>
+                    <div class="flex items-center justify-between mb-2.5 px-0.5">
+                        <h3 class="text-sm font-medium text-gray-800">Álbumes recomendados</h3>
+                        <button onclick="navigateTo('library', null, 'albums')" class="text-xs font-bold uppercase text-gpm-orange">Más</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        ${albums.map(alb => renderMobileAlbumCard(alb)).join('')}
+                    </div>
+                </div>
+
+                <!-- Lista Vertical de Canciones Rápidas con Menú de 3 Puntos -->
+                <div>
+                    <div class="flex items-center justify-between mb-2 px-0.5">
+                        <h3 class="text-sm font-medium text-gray-800">Selección rápida</h3>
+                        <button onclick="navigateTo('library', null, 'songs')" class="text-xs font-bold uppercase text-gpm-orange">Ver todo</button>
+                    </div>
+                    <div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">
+                        ${renderMobileSongList(quickSongs, 'Escuchar ahora')}
+                    </div>
+                </div>
+            `;
+        }
+
+        /**
+         * VISTA 2: MI BIBLIOTECA (ESTACIONES, LISTAS, ARTISTAS, ÁLBUMES, CANCIONES, GÉNEROS)
+         */
+        function renderMobileLibrary(container, songsPool) {
+            if (state.libraryTab === 'stations') {
+                renderMobileRadioStations(container);
+            } else if (state.libraryTab === 'playlists') {
+                container.innerHTML = `
+                    <div class="grid grid-cols-2 gap-3">
+                        <!-- Auto-playlist Pulgar arriba -->
+                        <div onclick="navigateTo('thumbs-up')" class="bg-white rounded-md shadow-android-1 overflow-hidden cursor-pointer mat-ripple">
+                            <div class="aspect-square bg-gradient-to-br from-gpm-orange to-amber-500 flex items-center justify-center text-white">
+                                <span class="material-icons text-5xl">thumb_up</span>
+                            </div>
+                            <div class="p-2.5">
+                                <div class="text-sm font-medium text-gray-900 truncate">Pulgar arriba</div>
+                                <div class="text-xs text-gpm-subtext">${state.likedIds.length} canciones</div>
+                            </div>
+                        </div>
+
+                        <!-- Auto-playlist Últimas añadidas -->
+                        <div onclick="navigateTo('last-added')" class="bg-white rounded-md shadow-android-1 overflow-hidden cursor-pointer mat-ripple">
+                            <div class="aspect-square bg-gradient-to-br from-teal-500 to-emerald-700 flex items-center justify-center text-white">
+                                <span class="material-icons text-5xl">schedule</span>
+                            </div>
+                            <div class="p-2.5">
+                                <div class="text-sm font-medium text-gray-900 truncate">Últimas añadidas</div>
+                                <div class="text-xs text-gpm-subtext">${state.lastAddedIds.length} canciones</div>
+                            </div>
+                        </div>
+
+                        <!-- Playlists del usuario -->
+                        ${state.playlists.map(pl => {
+                            const firstTrack = state.songs.find(s => s.id === pl.songIds[0]);
+                            return `
+                                <div onclick="navigateTo('playlist', '${pl.id}')" class="bg-white rounded-md shadow-android-1 overflow-hidden cursor-pointer mat-ripple">
+                                    <div class="aspect-square">
+                                        ${renderCoverSvg(firstTrack, 'text-4xl')}
+                                    </div>
+                                    <div class="p-2.5">
+                                        <div class="text-sm font-medium text-gray-900 truncate">${pl.name}</div>
+                                        <div class="text-xs text-gpm-subtext">${pl.songIds.length} canciones</div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            } else if (state.libraryTab === 'artists') {
+                const artists = extractArtists(songsPool);
+                container.innerHTML = `
+                    <div class="grid grid-cols-2 gap-3">
+                        ${artists.map(art => `
+                            <div onclick="openDetailView('artist', '${escapeStr(art.name)}')" class="bg-white rounded-md shadow-android-1 p-3.5 flex flex-col items-center text-center cursor-pointer mat-ripple">
+                                <div class="w-24 h-24 rounded-full overflow-hidden mb-2.5 shadow-xs">
+                                    ${renderCoverSvg(art.sample, 'text-3xl')}
+                                </div>
+                                <div class="text-sm font-medium text-gray-900 truncate w-full">${art.name}</div>
+                                <div class="text-xs text-gpm-subtext">${art.count} ${art.count === 1 ? 'canción' : 'canciones'}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } else if (state.libraryTab === 'albums') {
+                const albums = extractAlbums(songsPool);
+                container.innerHTML = `
+                    <div class="grid grid-cols-2 gap-3">
+                        ${albums.map(alb => renderMobileAlbumCard(alb)).join('')}
+                    </div>
+                `;
+            } else if (state.libraryTab === 'genres') {
+                const genres = extractGenres(songsPool);
+                container.innerHTML = `
+                    <div class="space-y-2.5">
+                        ${genres.map(g => `
+                            <div onclick="openDetailView('genre', '${escapeStr(g.name)}')" class="bg-white rounded-md shadow-android-1 overflow-hidden flex items-center h-20 cursor-pointer mat-ripple">
+                                <div class="w-20 h-full shrink-0">
+                                    ${renderCoverSvg(g.sample, 'text-2xl')}
+                                </div>
+                                <div class="px-3.5 flex-1 min-w-0">
+                                    <div class="text-sm font-medium text-gray-900 truncate">${g.name}</div>
+                                    <div class="text-xs text-gpm-subtext">${g.count} pistas</div>
+                                </div>
+                                <span class="material-icons text-gray-400 mr-3">chevron_right</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } else {
+                // Tab CANCIONES
+                container.innerHTML = `
+                    <div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">
+                        <button onclick="playSong('${songsPool[0]?.id}', getVisibleSongs(), 'Mi biblioteca')" class="w-full px-3.5 py-3 flex items-center gap-3 text-gpm-orange font-medium text-sm mat-ripple">
+                            <span class="material-icons">shuffle</span>
+                            <span>Reproducción aleatoria (${songsPool.length})</span>
+                        </button>
+                        ${renderMobileSongList(songsPool, 'Mi biblioteca')}
+                    </div>
+                `;
+            }
+        }
+
+        /**
+         * VISTA 3: LISTAS DE ÉXITOS
+         */
+        function renderMobileTopCharts(container, topSongs) {
+            container.innerHTML = `
+                <div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">
+                    ${renderMobileSongList(topSongs, 'Listas de éxitos', null, true)}
+                </div>
+            `;
+        }
+
+        /**
+         * VISTA 4: EMISORAS DE RADIO
+         */
+        function getMobileStations() {
+            return [
+                { id: 'st-focus', name: 'Concentración Total', desc: 'Lo-Fi Chill y sonidos suaves', genres: ['Lo-Fi Chill'], grad: 'from-amber-500 to-orange-600', icon: 'psychology' },
+                { id: 'st-retro', name: 'Viaje Retro 80s', desc: 'Synthwave y Pop ochentero', genres: ['Synthwave', 'Pop Retro'], grad: 'from-pink-600 to-purple-800', icon: 'nightlife' },
+                { id: 'st-club', name: 'Electrónica & Club', desc: 'Beats profundos y energía', genres: ['Electrónica'], grad: 'from-cyan-500 to-blue-700', icon: 'bolt' },
+                { id: 'st-jazz', name: 'Jazz Café Nocturno', desc: 'Atmósfera cálida de club', genres: ['Jazz Nocturno'], grad: 'from-emerald-600 to-teal-800', icon: 'local_cafe' },
+                { id: 'st-indie', name: 'Ruta Acústica Indie', desc: 'Cuerdas y aire libre', genres: ['Acústica Indie'], grad: 'from-red-500 to-amber-600', icon: 'terrain' }
+            ];
+        }
+
+        function renderMobileRadioStations(container) {
+            const stations = getMobileStations();
+            container.innerHTML = `
+                <div class="space-y-3">
+                    ${stations.map(st => `
+                        <div onclick="playStation('${st.id}')" class="bg-white rounded-md shadow-android-1 overflow-hidden flex items-center h-24 cursor-pointer mat-ripple relative">
+                            <div class="w-24 h-full bg-gradient-to-br ${st.grad} text-white flex items-center justify-center shrink-0">
+                                <span class="material-icons text-4xl">${st.icon}</span>
+                            </div>
+                            <div class="p-3.5 flex-1 min-w-0 pr-12">
+                                <span class="text-[10px] font-bold uppercase text-gpm-orange">Emisora</span>
+                                <h3 class="text-sm font-medium text-gray-900 truncate">${st.name}</h3>
+                                <p class="text-xs text-gpm-subtext truncate mt-0.5">${st.desc}</p>
+                            </div>
+                            <button class="w-10 h-10 rounded-full bg-gpm-orange text-white shadow-android-1 flex items-center justify-center absolute right-3">
+                                <span class="material-icons">play_arrow</span>
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function playStation(stId) {
+            const st = getMobileStations().find(s => s.id === stId);
+            if (!st) return;
+            const pool = state.songs.filter(s => st.genres.includes(s.genre));
+            const list = (pool.length > 0 ? pool : state.songs).sort(() => Math.random() - 0.5);
+            playSong(list[0].id, list, `Radio: ${st.name}`);
+            showSnackbar(`Sintonizando "${st.name}"`);
+        }
+
+        /**
+         * VISTA 5: AUTO-PLAYLIST / DETALLE PLAYLIST / DETALLE COLECCIÓN
+         */
+        function renderMobilePlaylistHeaderAndList(container, title, subtitle, tracks, iconName) {
+            container.innerHTML = `
+                <div class="bg-white rounded-md shadow-android-1 p-4 flex items-center gap-4 relative">
+                    <div class="w-20 h-20 rounded bg-gradient-to-br from-gpm-orange to-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <span class="material-icons text-4xl">${iconName}</span>
+                    </div>
+                    <div class="min-w-0 flex-1 pr-10">
+                        <h2 class="text-base font-medium text-gray-900 truncate">${title}</h2>
+                        <p class="text-xs text-gpm-subtext mt-0.5">${subtitle}</p>
+                        <p class="text-xs text-gpm-orange font-medium mt-1">${tracks.length} canciones</p>
+                    </div>
+                    ${tracks.length > 0 ? `
+                        <button onclick="playSong('${tracks[0].id}', ${JSON.stringify(tracks.map(t => t.id)).replace(/"/g, '&quot;')}.map(id => state.songs.find(s => s.id === id)), '${escapeStr(title)}')" class="w-11 h-11 rounded-full bg-gpm-orange text-white shadow-android-2 flex items-center justify-center absolute right-3 bottom-3 mat-ripple mat-ripple-light">
+                            <span class="material-icons">play_arrow</span>
+                        </button>
+                    ` : ''}
+                </div>
+
+                ${tracks.length > 0 
+                    ? `<div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">${renderMobileSongList(tracks, title)}</div>`
+                    : `<div class="bg-white rounded-md shadow-android-1 p-8 text-center text-xs text-gpm-subtext">No hay canciones aquí todavía.</div>`
+                }
+            `;
+        }
+
+        function renderMobileCustomPlaylist(container, plId, songsPool) {
+            const pl = state.playlists.find(p => p.id === plId);
+            if (!pl) {
+                navigateTo('listen-now');
+                return;
+            }
+            const tracks = pl.songIds.map(id => songsPool.find(s => s.id === id)).filter(Boolean);
+
+            container.innerHTML = `
+                <div class="bg-white rounded-md shadow-android-1 p-4 flex items-center gap-4 relative">
+                    <div class="w-20 h-20 rounded overflow-hidden shrink-0 shadow-xs">
+                        ${renderCoverSvg(tracks[0], 'text-3xl')}
+                    </div>
+                    <div class="min-w-0 flex-1 pr-10">
+                        <h2 class="text-base font-medium text-gray-900 truncate">${pl.name}</h2>
+                        <p class="text-xs text-gpm-subtext mt-0.5">${tracks.length} canciones</p>
+                        <button onclick="deletePlaylistById('${pl.id}')" class="mt-2 text-[11px] font-bold uppercase text-red-600 flex items-center gap-1">
+                            <span class="material-icons text-sm">delete</span> Eliminar lista
+                        </button>
+                    </div>
+                    ${tracks.length > 0 ? `
+                        <button onclick="playCustomPlaylist('${pl.id}')" class="w-11 h-11 rounded-full bg-gpm-orange text-white shadow-android-2 flex items-center justify-center absolute right-3 bottom-3 mat-ripple mat-ripple-light">
+                            <span class="material-icons">play_arrow</span>
+                        </button>
+                    ` : ''}
+                </div>
+
+                ${tracks.length > 0 
+                    ? `<div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">${renderMobileSongList(tracks, pl.name, pl.id)}</div>`
+                    : `<div class="bg-white rounded-md shadow-android-1 p-8 text-center text-xs text-gpm-subtext">Lista vacía. Usa el menú de 3 puntos (⋮) de cualquier canción para añadirla.</div>`
+                }
+            `;
+        }
+
+        function openDetailView(type, value) {
+            navigateTo('detail', { type, value });
+        }
+
+        function renderMobileCollectionDetail(container, param, songsPool) {
+            if (!param) return;
+            const { type, value } = param;
+            const tracks = songsPool.filter(s => s[type] === value);
+
+            container.innerHTML = `
+                <button onclick="navigateTo('library')" class="text-xs font-bold uppercase text-gpm-orange flex items-center gap-1">
+                    <span class="material-icons text-base">arrow_back</span> Mi biblioteca
+                </button>
+                <div class="bg-white rounded-md shadow-android-1 p-4 flex items-center gap-4 relative">
+                    <div class="w-24 h-24 rounded overflow-hidden shrink-0 shadow-xs">
+                        ${renderCoverSvg(tracks[0], 'text-4xl')}
+                    </div>
+                    <div class="min-w-0 flex-1 pr-10">
+                        <span class="text-[10px] font-bold uppercase text-gpm-orange">${type === 'album' ? 'Álbum' : type === 'artist' ? 'Artista' : 'Género'}</span>
+                        <h2 class="text-base font-medium text-gray-900 truncate">${value}</h2>
+                        <p class="text-xs text-gpm-subtext mt-0.5">${tracks.length} canciones</p>
+                    </div>
+                    ${tracks.length > 0 ? `
+                        <button onclick="playCollectionItems('${type}', '${escapeStr(value)}')" class="w-11 h-11 rounded-full bg-gpm-orange text-white shadow-android-2 flex items-center justify-center absolute right-3 bottom-3 mat-ripple mat-ripple-light">
+                            <span class="material-icons">play_arrow</span>
+                        </button>
+                    ` : ''}
+                </div>
+                <div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">
+                    ${renderMobileSongList(tracks, value)}
+                </div>
+            `;
+        }
+
+        function renderMobileSearchResults(container, songsPool) {
+            const q = state.searchQuery;
+            const matchedSongs = songsPool.filter(s => 
+                s.title.toLowerCase().includes(q) || 
+                s.artist.toLowerCase().includes(q) || 
+                s.album.toLowerCase().includes(q) || 
+                s.genre.toLowerCase().includes(q)
+            );
+            const matchedAlbums = extractAlbums(songsPool).filter(a => 
+                a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+            );
+
+            container.innerHTML = `
+                ${matchedAlbums.length > 0 ? `
+                    <div>
+                        <h3 class="text-xs font-bold uppercase text-gpm-subtext mb-2">Álbumes</h3>
+                        <div class="grid grid-cols-2 gap-3">
+                            ${matchedAlbums.map(a => renderMobileAlbumCard(a)).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+
+                <div>
+                    <h3 class="text-xs font-bold uppercase text-gpm-subtext mb-2">Canciones (${matchedSongs.length})</h3>
+                    ${matchedSongs.length > 0 
+                        ? `<div class="bg-white rounded-md shadow-android-1 divide-y divide-gray-100">${renderMobileSongList(matchedSongs, 'Búsqueda')}</div>`
+                        : `<div class="bg-white rounded-md shadow-android-1 p-8 text-center text-xs text-gpm-subtext">Sin resultados para "${escapeHtml(state.searchQuery)}"</div>`
+                    }
+                </div>
+            `;
+        }
+
+        /**
+         * ============================================================================
+         * 9. TARJETA DE ÁLBUM CON FAB NARANJA Y LISTA TÁCTIL DE CANCIONES
+         * ============================================================================
+         */
+        function renderMobileAlbumCard(alb) {
+            return `
+                <div onclick="openDetailView('album', '${escapeStr(alb.name)}')" class="bg-white rounded-md shadow-android-1 overflow-hidden flex flex-col cursor-pointer mat-ripple relative">
+                    <div class="aspect-square relative">
+                        ${renderCoverSvg(alb.sample, 'text-4xl')}
+                        <!-- Botón flotante circular naranja (FAB) en esquina inferior derecha de la portada -->
+                        <button 
+                            onclick="event.stopPropagation(); playAlbum('${escapeStr(alb.name)}')" 
+                            class="w-10 h-10 rounded-full bg-gpm-orange hover:bg-gpm-orangeDark text-white shadow-android-2 flex items-center justify-center absolute bottom-2 right-2 active:scale-95 transition"
+                            title="Reproducir álbum"
+                        >
+                            <span class="material-icons text-xl">play_arrow</span>
+                        </button>
+                    </div>
+                    <div class="p-2.5">
+                        <div class="text-sm font-medium text-gray-900 truncate">${alb.name}</div>
+                        <div class="text-xs text-gpm-subtext truncate mt-0.5">${alb.artist}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderMobileSongList(songs, contextName, playlistIdToRemove = null, showRank = false) {
+            return songs.map((song, idx) => {
+                const isCurrent = song.id === state.currentTrackId;
+                const isPlaying = isCurrent && audioEngine.isPlaying;
+
+                return `
+                    <div class="flex items-center justify-between px-3 py-2.5 hover:bg-gray-50 transition ${isCurrent ? 'bg-orange-50/70' : ''}">
+                        <div onclick="playSong('${song.id}', null, '${escapeStr(contextName)}')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                            <!-- Miniatura o Ranking -->
+                            <div class="w-11 h-11 rounded overflow-hidden shrink-0 relative shadow-xs">
+                                ${renderCoverSvg(song, 'text-xl')}
+                                ${isPlaying ? `
+                                    <div class="absolute inset-0 bg-black/50 flex items-center justify-center gap-0.5">
+                                        <span class="w-1 bg-gpm-orange eq-dot-1"></span>
+                                        <span class="w-1 bg-gpm-orange eq-dot-2"></span>
+                                        <span class="w-1 bg-gpm-orange eq-dot-3"></span>
+                                    </div>
+                                ` : ''}
+                            </div>
+
+                            <div class="min-w-0 flex-1">
+                                <div class="text-sm font-medium truncate ${isCurrent ? 'text-gpm-orange' : 'text-gray-900'}">
+                                    ${showRank ? `<span class="text-gpm-orange font-bold mr-1">${idx + 1}.</span>` : ''}${song.title}
+                                </div>
+                                <div class="text-xs text-gpm-subtext truncate mt-0.5">
+                                    ${song.artist} • ${formatTime(song.duration)}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Menú de 3 puntos táctil -->
+                        <div class="relative shrink-0">
+                            <button onclick="openSongOverflowMenu(event, '${song.id}')" class="w-10 h-10 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-200 mat-ripple" aria-label="Opciones">
+                                <span class="material-icons text-xl">more_vert</span>
+                            </button>
+                            <div id="mob-menu-${song.id}" class="mob-dropdown hidden absolute right-1 top-10 w-52 bg-white rounded-md shadow-android-3 border border-gray-100 py-1 z-30 text-sm">
+                                <button onclick="playNextInQueue('${song.id}')" class="w-full text-left px-4 py-2.5 hover:bg-gray-100 flex items-center gap-3 text-gray-700">
+                                    <span class="material-icons text-lg text-gray-500">queue_play_next</span> Reproducir siguiente
+                                </button>
+                                <button onclick="toggleLikeDislike('${song.id}', 'up'); closeAllOverflowMenus();" class="w-full text-left px-4 py-2.5 hover:bg-gray-100 flex items-center gap-3 text-gray-700">
+                                    <span class="material-icons text-lg ${state.likedIds.includes(song.id) ? 'text-gpm-orange' : 'text-gray-500'}">thumb_up</span> 
+                                    ${state.likedIds.includes(song.id) ? 'Quitar pulgar arriba' : 'Pulgar arriba'}
+                                </button>
+                                <button onclick="openAddToPlaylistModal('${song.id}')" class="w-full text-left px-4 py-2.5 hover:bg-gray-100 flex items-center gap-3 text-gray-700">
+                                    <span class="material-icons text-lg text-gray-500">playlist_add</span> Añadir a lista
+                                </button>
+                                ${playlistIdToRemove ? `
+                                    <button onclick="removeSongFromPl('${playlistIdToRemove}', '${song.id}')" class="w-full text-left px-4 py-2.5 hover:bg-red-50 flex items-center gap-3 text-red-600">
+                                        <span class="material-icons text-lg">remove_circle_outline</span> Quitar de la lista
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * ============================================================================
+         * 10. DRAWERS, NOW PLAYING SLIDE-UP, COLA Y MODALES
+         * ============================================================================
+         */
+        function toggleNavDrawer(open) {
+            const drawer = document.getElementById('androidNavDrawer');
+            const overlay = document.getElementById('drawerOverlay');
+            drawer.classList.toggle('-translate-x-full', !open);
+            overlay.classList.toggle('hidden', !open);
+        }
+
+        function openNowPlayingScreen() {
+            state.isNowPlayingOpen = true;
+            document.getElementById('nowPlayingScreen').classList.remove('translate-y-full');
+            window.dispatchEvent(new Event('resize'));
+        }
+
+        function closeNowPlayingScreen() {
+            state.isNowPlayingOpen = false;
+            document.getElementById('nowPlayingScreen').classList.add('translate-y-full');
+        }
+
+        function toggleQueueSheet(open) {
+            state.isQueueOpen = open;
+            document.getElementById('queueSheet').classList.toggle('translate-x-full', !open);
+            if (open) renderQueueSheet();
+        }
+
+        function renderQueueSheet() {
+            const list = document.getElementById('queueSheetList');
+            document.getElementById('queueSheetSubtitle').textContent = `${state.queue.length} canciones`;
+
+            list.innerHTML = state.queue.map((song, idx) => {
+                const active = song.id === state.currentTrackId;
+                return `
+                    <div class="px-3 py-2.5 flex items-center justify-between gap-2 ${active ? 'bg-orange-50' : ''}">
+                        <div onclick="playSong('${song.id}')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                            <div class="w-10 h-10 rounded overflow-hidden shrink-0">
+                                ${renderCoverSvg(song, 'text-lg')}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="text-sm font-medium truncate ${active ? 'text-gpm-orange' : 'text-gray-900'}">${song.title}</div>
+                                <div class="text-xs text-gpm-subtext truncate">${song.artist}</div>
+                            </div>
+                        </div>
+                        <button onclick="removeFromQueue(${idx})" class="w-9 h-9 rounded-full flex items-center justify-center text-gray-400 hover:text-red-500">
+                            <span class="material-icons text-lg">close</span>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function removeFromQueue(idx) {
+            if (state.queue.length <= 1) return;
+            state.queue.splice(idx, 1);
+            renderQueueSheet();
+        }
+
+        function clearQueueKeepCurrent() {
+            const curr = getCurrentSong();
+            if (curr) {
+                state.queue = [curr];
+                renderQueueSheet();
+                showSnackbar('Cola limpiada');
+            }
+        }
+
+        function playNextInQueue(songId) {
+            closeAllOverflowMenus();
+            const song = state.songs.find(s => s.id === songId);
+            if (!song) return;
+            const currIdx = state.queue.findIndex(s => s.id === state.currentTrackId);
+            state.queue.splice(currIdx + 1, 0, song);
+            renderQueueSheet();
+            showSnackbar(`"${song.title}" sonará siguiente`);
+        }
+
+        // Playlists
+        function renderDrawerPlaylists() {
+            const box = document.getElementById('drawerCustomPlaylists');
+            box.innerHTML = state.playlists.map(pl => {
+                const active = state.activeNav === 'playlist' && state.navParam === pl.id;
+                return `
+                    <button onclick="navigateTo('playlist', '${pl.id}')" class="w-full flex items-center justify-between px-5 py-2.5 text-sm font-medium mat-ripple ${active ? 'text-gpm-orange bg-orange-50' : 'text-gray-800'}">
+                        <div class="flex items-center gap-5 min-w-0">
+                            <span class="material-icons text-xl ${active ? 'text-gpm-orange' : 'text-gray-500'}">queue_music</span>
+                            <span class="truncate">${pl.name}</span>
+                        </div>
+                        <span class="text-xs text-gray-400 ml-2">${pl.songIds.length}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function updateDrawerBadges() {
+            document.getElementById('drawerLikesCount').textContent = state.likedIds.length;
+            document.getElementById('drawerAddedCount').textContent = state.lastAddedIds.length;
+        }
+
+        function openNewPlaylistModal() {
+            document.getElementById('newPlaylistTitleInput').value = '';
+            const m = document.getElementById('newPlaylistModal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+            setTimeout(() => document.getElementById('newPlaylistTitleInput').focus(), 50);
+        }
+
+        function confirmNewPlaylist() {
+            const title = document.getElementById('newPlaylistTitleInput').value.trim();
+            if (!title) return;
+            state.playlists.push({
+                id: 'pl-' + Date.now(),
+                name: title,
+                songIds: state.pendingPlaylistSongId ? [state.pendingPlaylistSongId] : []
+            });
+            state.pendingPlaylistSongId = null;
+            persistState();
+            closeModal('newPlaylistModal');
+            renderDrawerPlaylists();
+            showSnackbar(`Lista "${title}" creada`);
+        }
+
+        function deletePlaylistById(plId) {
+            state.playlists = state.playlists.filter(p => p.id !== plId);
+            persistState();
+            showSnackbar('Lista eliminada');
+            navigateTo('listen-now');
+        }
+
+        function openAddToPlaylistModal(songId) {
+            closeAllOverflowMenus();
+            const song = state.songs.find(s => s.id === songId);
+            if (!song) return;
+
+            state.pendingPlaylistSongId = songId;
+            document.getElementById('addToPlSongLabel').textContent = `${song.title} — ${song.artist}`;
+            document.getElementById('addToPlOptions').innerHTML = state.playlists.map(pl => {
+                const exists = pl.songIds.includes(songId);
+                return `
+                    <button onclick="addSongToPl('${pl.id}', '${songId}')" class="w-full py-3 px-1 flex items-center justify-between text-left mat-ripple">
+                        <div class="flex items-center gap-3">
+                            <span class="material-icons text-gray-500">queue_music</span>
+                            <span class="text-sm font-medium text-gray-800">${pl.name}</span>
+                        </div>
+                        <span class="text-xs ${exists ? 'text-green-600 font-bold' : 'text-gray-400'}">${exists ? 'Añadida ✓' : `${pl.songIds.length} pistas`}</span>
+                    </button>
+                `;
+            }).join('');
+
+            const m = document.getElementById('addToPlaylistModal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function addSongToPl(plId, songId) {
+            const pl = state.playlists.find(p => p.id === plId);
+            if (!pl) return;
+            if (!pl.songIds.includes(songId)) {
+                pl.songIds.push(songId);
+                persistState();
+                showSnackbar(`Añadida a "${pl.name}"`);
+            } else {
+                showSnackbar('Ya estaba en esa lista');
+            }
+            closeModal('addToPlaylistModal');
+            renderDrawerPlaylists();
+            if (state.activeNav === 'playlist' && state.navParam === plId) renderCurrentView();
+        }
+
+        function removeSongFromPl(plId, songId) {
+            closeAllOverflowMenus();
+            const pl = state.playlists.find(p => p.id === plId);
+            if (!pl) return;
+            pl.songIds = pl.songIds.filter(id => id !== songId);
+            persistState();
+            showSnackbar('Quitada de la lista');
+            renderDrawerPlaylists();
+            renderCurrentView();
+        }
+
+        // Ecualizador 5 bandas
+        const EQ_PRESET_VALUES = {
+            flat: [0, 0, 0, 0, 0],
+            bass: [8, 5, 0, 1, 2],
+            rock: [6, 3, -2, 4, 7],
+            jazz: [4, 2, -1, 3, 5],
+            vocal: [-2, 1, 5, 4, 1]
+        };
+
+        function openEqModal() {
+            const m = document.getElementById('eqModal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function applyEqPreset(key) {
+            const vals = EQ_PRESET_VALUES[key] || EQ_PRESET_VALUES.flat;
+            document.getElementById('eqPresetSelect').value = key;
+            document.querySelectorAll('.eq-band-slider').forEach((sl, i) => {
+                sl.value = vals[i];
+                document.getElementById(`eqBandText${i}`).textContent = `${vals[i] > 0 ? '+' : ''}${vals[i]}dB`;
+                audioEngine.setEqGain(i, vals[i]);
+            });
+        }
+
+        document.querySelectorAll('.eq-band-slider').forEach(sl => {
+            sl.addEventListener('input', (e) => {
+                const idx = parseInt(e.target.dataset.band, 10);
+                const v = parseInt(e.target.value, 10);
+                document.getElementById(`eqBandText${idx}`).textContent = `${v > 0 ? '+' : ''}${v}dB`;
+                audioEngine.setEqGain(idx, v);
+            });
+        });
+
+        function closeModal(id) {
+            const m = document.getElementById(id);
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function openSongOverflowMenu(e, songId) {
+            e.stopPropagation();
+            const menu = document.getElementById(`mob-menu-${songId}`);
+            const isHidden = menu.classList.contains('hidden');
+            closeAllOverflowMenus();
+            if (isHidden) menu.classList.remove('hidden');
+        }
+
+        function closeAllOverflowMenus() {
+            document.querySelectorAll('.mob-dropdown').forEach(d => d.classList.add('hidden'));
+        }
+        document.addEventListener('click', closeAllOverflowMenus);
+
+        let sbTimer = null;
+        function showSnackbar(text) {
+            const sb = document.getElementById('androidSnackbar');
+            document.getElementById('snackbarMsg').textContent = text;
+            sb.classList.remove('opacity-0');
+            if (sbTimer) clearTimeout(sbTimer);
+            sbTimer = setTimeout(() => sb.classList.add('opacity-0'), 2600);
+        }
+
+        // Helpers de datos
+        function extractAlbums(pool) {
+            const map = new Map();
+            pool.forEach(s => {
+                if (!map.has(s.album)) map.set(s.album, { name: s.album, artist: s.artist, sample: s });
+            });
+            return Array.from(map.values());
+        }
+
+        function extractArtists(pool) {
+            const map = new Map();
+            pool.forEach(s => {
+                if (!map.has(s.artist)) map.set(s.artist, { name: s.artist, count: 0, sample: s });
+                map.get(s.artist).count++;
+            });
+            return Array.from(map.values());
+        }
+
+        function extractGenres(pool) {
+            const map = new Map();
+            pool.forEach(s => {
+                if (!map.has(s.genre)) map.set(s.genre, { name: s.genre, count: 0, sample: s });
+                map.get(s.genre).count++;
+            });
+            return Array.from(map.values());
+        }
+
+        function playAlbum(albumName) {
+            const tracks = getVisibleSongs().filter(s => s.album === albumName);
+            if (tracks.length > 0) playSong(tracks[0].id, tracks, albumName);
+        }
+
+        function playCustomPlaylist(plId) {
+            const pl = state.playlists.find(p => p.id === plId);
+            if (!pl) return;
+            const tracks = pl.songIds.map(id => state.songs.find(s => s.id === id)).filter(Boolean);
+            if (tracks.length > 0) playSong(tracks[0].id, tracks, pl.name);
+        }
+
+        function playCollectionItems(type, value) {
+            const tracks = getVisibleSongs().filter(s => s[type] === value);
+            if (tracks.length > 0) playSong(tracks[0].id, tracks, value);
+        }
+
+        function playLuckyRadio() {
+            const pool = getVisibleSongs();
+            const shuffled = [...pool].sort(() => Math.random() - 0.5);
+            if (shuffled.length > 0) {
+                playSong(shuffled[0].id, shuffled, 'Me siento con suerte');
+                showSnackbar('Reproduciendo mezcla personalizada');
+            }
+        }
+
+        function escapeStr(s) {
+            return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        /**
+         * ============================================================================
+         * 11. INICIALIZACIÓN DE LA APP MÓVIL
+         * ============================================================================
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSavedState();
+            updateDrawerBadges();
+            renderDrawerPlaylists();
+            syncPlayerViews();
+            updateProgressBars();
+            navigateTo('listen-now');
+            startMobileVisualizer();
+        });
+    </script>
+</body>
+</html>
