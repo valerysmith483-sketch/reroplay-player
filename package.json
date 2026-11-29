@@ -1,0 +1,14 @@
+{
+"name": "retroplay-player",
+"version": "1.0.0",
+"description": "RetroPlay Player Android App",
+"private": true,
+"scripts": {
+"cap:add:android": "npx cap add android",
+"cap:sync": "npx cap sync android"
+},
+"dependencies": {
+"@capacitor/core": "^6.0.0",
+"@capacitor/android": "^6.0.0"
+}
+}
