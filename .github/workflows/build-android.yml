@@ -37,6 +37,21 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          
+      - name: Configure AdMob test ID in AndroidManifest
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = "android/app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(path)) {
+              let xml = fs.readFileSync(path, "utf8");
+              const meta = `\n        <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="ca-app-pub-3940256099942544~3347511713"/>`;
+              if (!xml.includes("com.google.android.gms.ads.APPLICATION_ID") && xml.includes("</application>")) {
+                xml = xml.replace("</application>", `${meta}\n    </application>`);
+                fs.writeFileSync(path, xml, "utf8");
+              }
+            }
+          '
 
       - name: Build Debug APK and Release AAB
         run: |
