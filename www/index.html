@@ -2338,6 +2338,37 @@
 
   refreshAdUI();
 </script>
+    <script>
+  window.isAdFree = false;
+  try {
+    window.isAdFree = localStorage.getItem("retroplay_ad_free") === "true";
+  } catch (e) {}
+
+  window.showBannerAd = async function () {
+    if (window.isAdFree) return;
+    const AdMob = window.Capacitor?.Plugins?.AdMob;
+    if (!AdMob) return;
+
+    try {
+      await AdMob.initialize({ initializeForTesting: true });
+      await AdMob.showBanner({
+        adId: "ca-app-pub-3940256099942544/6300978111",
+        adSize: "BANNER",
+        position: "BOTTOM_CENTER",
+        margin: 0,
+        isTesting: true
+      });
+    } catch (e) {
+      console.error("Error mostrando banner:", e);
+    }
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!window.isAdFree) {
+      window.showBannerAd();
+    }
+  });
+</script>
 </body>
 </html>
 
