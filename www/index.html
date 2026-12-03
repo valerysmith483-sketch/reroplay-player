@@ -2274,6 +2274,70 @@
         </script>
 
     </div>
+    <!-- Barra discreta inferior / control de anuncios para RetroPlay Player -->
+<div id="retroAdsBar" class="bg-gray-50 border-t border-gray-200 px-3 py-2 flex items-center justify-between gap-2 my-2 rounded">
+  <span id="retroAdStatus" class="text-xs text-gray-600">
+    Modo gratuito con anuncios
+  </span>
+  <button
+    id="retroRemoveAdsBtn"
+    type="button"
+    onclick="buyRemoveAds()"
+    class="shrink-0 px-2.5 py-1 rounded text-xs font-medium bg-[#FF5722] text-white active:opacity-80"
+  >
+    Quitar anuncios
+  </button>
+</div>
+
+<script>
+  // Estado guardado localmente mientras se conecta Google Play Billing
+  window.isAdFree = false;
+  try {
+    window.isAdFree = localStorage.getItem("retroplay_ad_free") === "true";
+  } catch (e) {}
+
+  function refreshAdUI() {
+    const bar = document.getElementById("retroAdsBar");
+    const status = document.getElementById("retroAdStatus");
+    const btn = document.getElementById("retroRemoveAdsBtn");
+    if (!bar || !status || !btn) return;
+
+    if (window.isAdFree) {
+      status.textContent = "Versión sin anuncios activa";
+      btn.classList.add("hidden");
+    } else {
+      status.textContent = "Modo gratuito con anuncios";
+      btn.classList.remove("hidden");
+    }
+  }
+
+  // Gancho para mostrar banner (se conectará al plugin nativo de AdMob)
+  window.showBannerAd = function () {
+    if (window.isAdFree) return;
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) {
+      // Aquí irá la llamada real al banner del plugin
+    }
+  };
+
+  // Gancho para intersticial en momentos de pausa o cambio de vista (nunca en medio del tema)
+  window.showInterstitialAd = function () {
+    if (window.isAdFree) return;
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) {
+      // Aquí irá la llamada real al intersticial del plugin
+    }
+  };
+
+  // Gancho para comprar "Quitar anuncios" (se conectará a Google Play Billing)
+  window.buyRemoveAds = function () {
+    window.isAdFree = true;
+    try {
+      localStorage.setItem("retroplay_ad_free", "true");
+    } catch (e) {}
+    refreshAdUI();
+  };
+
+  refreshAdUI();
+</script>
 </body>
 </html>
 </body>
